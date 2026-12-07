@@ -147,3 +147,80 @@ export function dragCrop(crop, handle, dx, dy) {
 export function roundCrop(crop) {
   return Object.fromEntries(Object.entries(crop).map(([k, v]) => [k, Math.round(v * 10) / 10]));
 }
+
+// ----- Where each map goes -----
+
+export const RENDERERS = [
+  ['sketchup', 'SketchUp 2025+'],
+  ['vray', 'V-Ray'],
+  ['enscape', 'Enscape'],
+  ['d5', 'D5 Render'],
+  ['twinmotion', 'Twinmotion / Unreal'],
+];
+
+// What each map is and which slot it goes in, per renderer. SketchUp's own
+// slots are filled by "Apply to material"; the others matter when the
+// exported maps are used in a renderer.
+export const MAP_TIPS = {
+  color: {
+    title: 'Colour (base colour)',
+    what: 'The visible colour of the surface, without light or shadow baked in.',
+    slots: { sketchup: 'Material texture (already set)', vray: 'Diffuse', enscape: 'Albedo', d5: 'Base Color', twinmotion: 'Base color' },
+  },
+  normal: {
+    title: 'Normal',
+    what: 'Fakes small bumps and grooves so light catches the relief. OpenGL style (green = up).',
+    slots: {
+      sketchup: 'Normal map (added by Apply)',
+      vray: 'Bump slot, set to Normal map (OpenGL)',
+      enscape: 'Bump: Normal map',
+      d5: 'Normal (if bumps look inverted, flip Y)',
+      twinmotion: 'Normal (Unreal expects DirectX: flip the green channel)',
+    },
+  },
+  roughness: {
+    title: 'Roughness',
+    what: 'Where the surface is matte (white) or shiny (black).',
+    slots: {
+      sketchup: 'Roughness (added by Apply)',
+      vray: 'Reflection: Roughness (tick "Use roughness"), or invert it for Glossiness',
+      enscape: 'Roughness',
+      d5: 'Roughness',
+      twinmotion: 'Roughness',
+    },
+  },
+  ao: {
+    title: 'Ambient occlusion',
+    what: 'Darkens cracks and gaps that light hardly reaches.',
+    slots: {
+      sketchup: 'Ambient occlusion (added by Apply)',
+      vray: 'Usually not needed (V-Ray calculates it); can be multiplied into Diffuse',
+      enscape: 'Not used (calculated live)',
+      d5: 'AO',
+      twinmotion: 'Ambient occlusion',
+    },
+  },
+  height: {
+    title: 'Height (export only)',
+    what: 'Real depth for displacement: the surface is actually pushed in and out.',
+    slots: {
+      sketchup: 'Not used by SketchUp',
+      vray: 'Displacement (modifier or material slot)',
+      enscape: 'Displacement (Height map)',
+      d5: 'Displacement / Height',
+      twinmotion: 'Height / Displacement',
+    },
+  },
+  metallic: {
+    title: 'Metallic',
+    what: 'Metal (1) or not (0). Most materials are 0; set with the Metallic slider.',
+    slots: { sketchup: 'Metallic (added by Apply)', vray: 'Metalness', enscape: 'Metallic', d5: 'Metallic', twinmotion: 'Metallic' },
+  },
+};
+
+export function mapTip(kind, renderer) {
+  const tip = MAP_TIPS[kind];
+  if (!tip) return null;
+  const where = tip.slots[renderer] || tip.slots.sketchup;
+  return { title: tip.title, what: tip.what, where };
+}

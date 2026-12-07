@@ -1,11 +1,13 @@
 import { on, send } from './bridge.js';
 import { $, button, el, openSheet } from './dom.js';
-import { defaultPbrState, PBR_MAP_CHOICES, pbrRequest } from './processing.js';
+import { defaultPbrState, mapTip, pbrRequest, RENDERERS } from './processing.js';
 import { isBusy, jobStatus, onJob } from './process-view.js';
+import { createViewer } from './viewer3d.js';
 
 // PBR maps sheet: preview of the maps and of the lit result, sliders,
 // Apply (adds the maps to the SketchUp material), Remove and Export.
-let current = null; // { name, item, state, sheet, req, timer }
+let current = null; // { name, item, state, sheet, req, timer, viewer, preview }
+const RENDERER_KEY = 'supermats.renderer';
 let reqCounter = 0;
 
 function slider(label, key, min, max, step = 1, suffix = '') {
@@ -22,25 +24,49 @@ function check(label, key) {
     el('input', { type: 'checkbox', checked: Boolean(s[key]), onchange: (e) => { s[key] = e.target.checked; changed(); } }), el('span', {}, label));
 }
 
-function mapCheck([key, label]) {
-  const maps = current.state.maps;
-  return el('label', { class: 'sm-inline' },
-    el('input', { type: 'checkbox', checked: maps[key], onchange: (e) => { maps[key] = e.target.checked; changed(); } }), el('span', {}, label));
+function renderer() {
+  try { return localStorage.getItem(RENDERER_KEY) || 'sketchup'; } catch { return 'sketchup'; }
 }
 
-function figure(id, caption) {
-  return el('figure', {}, el('img', { id, alt: caption }), el('figcaption', {}, caption));
+// One card per map: thumbnail, what it does, where it goes in the chosen
+// renderer, and (for the maps SuperMats adds) whether to add it.
+function mapCard(kind) {
+  const tip = mapTip(kind, renderer());
+  const maps = current.state.maps;
+  const addable = kind in maps;
+  return el('div', { class: 'sm-mapcard', 'data-map': kind },
+    kind === 'metallic'
+      ? el('div', { class: 'sm-mapthumb sm-mapthumb--flat', id: 'pbr-thumb-metallic' })
+      : el('img', { class: 'sm-mapthumb', id: `pbr-thumb-${kind}`, alt: tip.title }),
+    el('div', { class: 'sm-mapinfo' },
+      el('div', { class: 'sm-row' }, el('strong', {}, tip.title),
+        addable ? el('label', { class: 'sm-inline sm-small' },
+          el('input', { type: 'checkbox', checked: maps[kind], onchange: (e) => { maps[kind] = e.target.checked; changed(); } }), 'Add') : ''),
+      el('span', { class: 'sm-small sm-muted' }, tip.what),
+      el('span', { class: 'sm-small sm-mapwhere' }, '→ ', tip.where)));
+}
+
+function mapCards() {
+  return ['color', 'normal', 'roughness', 'ao', 'metallic', 'height'].map(mapCard);
+}
+
+function viewerBox() {
+  return el('div', { class: 'sm-pbr-3d' },
+    el('div', { class: 'sm-pbr-stage' },
+      el('canvas', { id: 'pbr-canvas', 'aria-label': 'Live 3D preview: drag to turn' }),
+      el('img', { id: 'pbr-shaded', alt: 'Lit preview', hidden: true })),
+    el('div', { class: 'sm-row sm-row--wrap sm-small' },
+      el('select', { 'aria-label': 'Shape', onchange: (e) => current.viewer?.setShape(e.target.value) },
+        el('option', { value: 'sphere' }, 'Sphere'), el('option', { value: 'cube' }, 'Cube'), el('option', { value: 'plane' }, 'Flat panel')),
+      el('label', { class: 'sm-inline' }, 'Repeats',
+        el('input', { type: 'range', min: 1, max: 4, step: 1, value: 1, oninput: (e) => current.viewer?.setTiles(Number(e.target.value)) })),
+      el('span', { id: 'pbr-status', class: 'sm-muted' }, 'Loading preview…')));
 }
 
 function render() {
   const { item, state } = current;
   current.sheet.body.replaceChildren(
-    el('div', { class: 'sm-pbr-grid' },
-      figure('pbr-shaded', 'Result (lit)'), figure('pbr-normal', 'Normal'),
-      figure('pbr-roughness', 'Roughness'), figure('pbr-ao', 'AO')),
-    el('p', { id: 'pbr-status', class: 'sm-small sm-muted' }, 'Loading preview…'),
-    el('fieldset', { class: 'sm-fieldset' }, el('legend', {}, 'Maps to add'),
-      el('div', { class: 'sm-row sm-row--wrap' }, ...PBR_MAP_CHOICES.map(mapCheck))),
+    viewerBox(),
     el('fieldset', { class: 'sm-fieldset' }, el('legend', {}, 'Surface relief'),
       slider('Bump strength', 'normal_strength', 0, 10, 0.5),
       slider('Fine detail', 'detail', 0, 100, 1, '%'),
@@ -51,6 +77,11 @@ function render() {
       slider('Variation', 'roughness_variation', 0, 100, 1, '%'),
       check('Invert variation', 'invert_roughness'),
       slider('Metallic', 'metallic', 0, 100, 5, '%')),
+    el('fieldset', { class: 'sm-fieldset' }, el('legend', {}, 'Maps and where to use them'),
+      el('label', { class: 'sm-inline sm-small' }, 'Show slots for',
+        el('select', { onchange: (e) => { try { localStorage.setItem(RENDERER_KEY, e.target.value); } catch { /* private mode */ } refreshCards(); } },
+          RENDERERS.map(([v, t]) => el('option', { value: v, selected: v === renderer() }, t)))),
+      el('div', { id: 'pbr-cards', class: 'sm-mapcards' }, ...mapCards())),
     el('p', { class: 'sm-small sm-muted' }, 'Maps are made from the texture on this computer. The colour texture is not changed. Ctrl+Z removes the maps again.'),
     jobStatus(current.name),
     el('div', { class: 'sm-row sm-row--wrap sm-sheet-actions' },
@@ -64,8 +95,39 @@ function render() {
         button('Export maps…', () => send('process:pbr_export', { name: current.name, preset: $('#pbr-preset').value })))));
 }
 
+function refreshCards() {
+  $('#pbr-cards')?.replaceChildren(...mapCards());
+  showThumbs();
+}
+
+function showThumbs() {
+  const p = current?.preview;
+  if (!p) return;
+  const thumbs = { color: p.color, ...p.maps };
+  Object.entries(thumbs).forEach(([k, url]) => { const img = $(`#pbr-thumb-${k}`); if (img && url) img.src = url; });
+  const metal = $('#pbr-thumb-metallic');
+  if (metal) { const v = Math.round(255 * (1 - current.state.metallic / 100)); metal.style.background = `rgb(${255 - v},${255 - v},${255 - v})`; }
+}
+
+// The 3D view shows what Apply would give: only the ticked maps.
+function updateViewer() {
+  const p = current?.preview;
+  if (!p) return;
+  const on = current.state.maps;
+  if (current.viewer) {
+    current.viewer.setMaps({ color: p.color, normal: on.normal && p.maps.normal, roughness: on.roughness && p.maps.roughness, ao: on.ao && p.maps.ao });
+    current.viewer.setMetallic(current.state.metallic / 100);
+  } else {
+    const img = $('#pbr-shaded');
+    img.hidden = false;
+    img.src = p.shaded;
+  }
+}
+
 function changed() {
   if (!current) return;
+  updateViewer();
+  showThumbs();
   $('#pbr-apply')?.toggleAttribute('disabled', isBusy(current.name) || !pbrRequest(current.state).maps.length);
   clearTimeout(current.timer);
   current.timer = setTimeout(requestPreview, 250);
@@ -75,7 +137,7 @@ function requestPreview() {
   if (!current) return;
   current.req = ++reqCounter;
   const req = pbrRequest(current.state);
-  send('process:pbr_preview', { name: current.name, req: current.req, params: req.params, maps: ['normal', 'roughness', 'ao'] });
+  send('process:pbr_preview', { name: current.name, req: current.req, params: req.params, maps: ['normal', 'roughness', 'ao', 'height'] });
 }
 
 function apply() {
@@ -84,8 +146,11 @@ function apply() {
 }
 
 export function openPbr(item) {
-  current = { name: item.name, item, state: defaultPbrState(), sheet: openSheet(`PBR maps: ${item.name}`, () => { current = null; }) };
+  const sheet = openSheet(`PBR maps: ${item.name}`, () => { current?.viewer?.dispose(); current = null; });
+  current = { name: item.name, item, state: defaultPbrState(), sheet };
   render();
+  current.viewer = createViewer($('#pbr-canvas'));
+  if (!current.viewer) $('#pbr-canvas').hidden = true;
   requestPreview();
 }
 
@@ -110,9 +175,10 @@ export function initPbr() {
   on('process:pbr_preview', (reply) => {
     if (!current || reply.name !== current.name || reply.req !== current.req) return;
     if (reply.error) { $('#pbr-status').textContent = reply.error; return; }
-    $('#pbr-shaded').src = reply.shaded;
-    ['normal', 'roughness', 'ao'].forEach((k) => { if (reply.maps[k]) $(`#pbr-${k}`).src = reply.maps[k]; });
-    $('#pbr-status').textContent = 'Preview of the lit result and the maps.';
+    current.preview = reply;
+    updateViewer();
+    showThumbs();
+    $('#pbr-status').textContent = current.viewer ? 'Drag to turn. Shows the ticked maps.' : 'Lit preview (3D needs WebGL).';
   });
   onJob((name, state) => {
     if (!current || name !== current.name) return;

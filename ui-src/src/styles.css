@@ -251,3 +251,17 @@ input[type='number'] {
 .sm-crophandle--sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
 .sm-crophandle--se { right: -6px; bottom: -6px; cursor: nwse-resize; }
 .sm-sub { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }
+
+/* 3D PBR preview and map cards */
+.sm-pbr-3d { position: sticky; top: 41px; z-index: 1; background: var(--sm-bg); padding: 4px 0 2px; display: flex; flex-direction: column; gap: 4px; }
+.sm-pbr-stage { height: 230px; border-radius: 6px; border: 1px solid var(--sm-border);
+  background: radial-gradient(circle at 50% 40%, var(--sm-surface), var(--sm-bg)); overflow: hidden; }
+.sm-pbr-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.sm-pbr-stage canvas:active { cursor: grabbing; }
+.sm-pbr-stage img { width: 100%; height: 100%; object-fit: contain; }
+.sm-mapcards { display: flex; flex-direction: column; gap: 8px; }
+.sm-mapcard { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: start; }
+.sm-mapthumb { width: 56px; height: 56px; object-fit: cover; border-radius: 4px; border: 1px solid var(--sm-border); background: var(--sm-surface); }
+.sm-mapinfo { display: flex; flex-direction: column; gap: 2px; }
+.sm-mapinfo .sm-row { justify-content: space-between; }
+.sm-mapwhere { color: var(--sm-accent); }
