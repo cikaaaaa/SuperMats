@@ -18,6 +18,9 @@ module SuperMats
       def onNewModel(model) = Observers.attach(model)
       def onOpenModel(model) = Observers.attach(model)
       def onActivateModel(model) = Observers.attach(model)
+      # Stop the engine so no process keeps the extension's files locked
+      # (that would block reinstalling or updating SuperMats).
+      def onQuit = App.engine&.stop
     end
 
     module Observers

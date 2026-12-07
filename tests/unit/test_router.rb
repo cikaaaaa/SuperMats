@@ -27,7 +27,8 @@ class TestRouter < Minitest::Test
     @sent = []
     @router = SuperMats::UI::Router.new(settings: @settings, logger: @logger, engine: @engine,
                                         send_to_ui: ->(type, payload) { @sent << [type, payload] })
-    SuperMats.const_set(:VERSION, '0.0.test') unless SuperMats.const_defined?(:VERSION)
+    SuperMats.const_set(:VERSION, '0.1.0') unless SuperMats.const_defined?(:VERSION)
+    @engine.reply = [{ 'engine_version' => SuperMats::VERSION, 'python' => '3.12' }, nil]
   end
 
   def teardown
@@ -61,6 +62,13 @@ class TestRouter < Minitest::Test
     @router.handle('settings:set', { 'key' => 'engine.command', 'value' => ['evil.exe'] })
     assert_equal 'app:error', types.last
     assert_nil @settings.get('engine.command')
+  end
+
+  def test_outdated_engine_is_flagged
+    @engine.reply = [{ 'engine_version' => '0.0.1', 'python' => '3.12' }, nil]
+    @router.handle('engine:check', {})
+    assert_equal 'outdated', last('engine:status')[:state]
+    assert_equal SuperMats::VERSION, last('engine:status')[:expected]
   end
 
   def test_engine_error_is_reported

@@ -93,12 +93,21 @@ module SuperMats
           if error
             @send.call('engine:status', { state: 'error', message: error })
           else
-            @send.call('engine:status', { state: 'running', version: result['engine_version'],
-                                          python: result['python'] })
+            @send.call('engine:status', running_status(result))
           end
         end
       rescue Engine::Bridge::EngineError => e
         @send.call('engine:status', { state: 'error', message: e.message })
+      end
+
+      # An engine from an older install can still be running (or its files
+      # could not be replaced); say so instead of silently using it.
+      def running_status(result)
+        version = result['engine_version']
+        status = { state: 'running', version: version, python: result['python'] }
+        return status if version == SuperMats::VERSION
+
+        status.merge(state: 'outdated', expected: SuperMats::VERSION)
       end
 
       def restart_engine
