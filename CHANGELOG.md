@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 – More natural wood and marble (unreleased)
+
+- Wood planks: flat-sawn grain with arched growth rings, long fibres and colour streaks, thin joints in a dark wood tone (no more black gaps); rings fade instead of aliasing where they get dense.
+- Marble: veins from warped noise, so they meander, branch and fade like real stone, with soft haze around the main veins.
+
 ## 0.8.0 – Live 3D PBR preview, map tips, new materials (unreleased)
 
 - New material…: create materials from settings with a live 3D preview: tiles, brick, wood planks, concrete, stone paving, terrazzo and marble (colours, sizes, joints, gloss, "New variation"). All are seamless and come with their own height and roughness, so the normal, roughness and AO maps follow the real shape (joints sit lower, polished stone is shiny). Also from your own picture (maps made from it) or a plain colour. Set the name, real width and texture size (1K/2K/4K), then add it to the model, save it to your library (with a category), or both.

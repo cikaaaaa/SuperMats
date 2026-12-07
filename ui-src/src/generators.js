@@ -18,9 +18,9 @@ export const MATERIAL_KINDS = [
     color('color', 'Brick colour', '#9c4a32'), color('color2', 'Second colour', '#7a3a28'), color('joint_color', 'Mortar colour', '#b8b0a2')] },
   { kind: 'planks', label: 'Wood planks', width: 1000, fields: [
     range('planks', 'Planks across', 1, 16, 5), range('segments', 'Joints along', 1, 6, 2),
-    range('gap', 'Gap', 0, 10, 3, 0.5, '%'), range('grain', 'Grain density', 0, 100, 50, 1, '%'),
+    range('gap', 'Gap', 0, 5, 0.8, 0.1, '%'), range('grain', 'Grain density', 0, 100, 50, 1, '%'),
     range('variation', 'Board variation', 0, 100, 40, 1, '%'), range('gloss', 'Gloss', 0, 100, 30, 1, '%'),
-    color('color', 'Light wood', '#c08a5a'), color('color2', 'Dark wood', '#7a4a2a')] },
+    color('color', 'Light wood', '#c39a6b'), color('color2', 'Dark wood', '#8a5a34')] },
   { kind: 'concrete', label: 'Concrete', width: 2000, fields: [
     range('variation', 'Blotches', 0, 100, 40, 1, '%'), range('pores', 'Pores', 0, 100, 30, 1, '%'),
     color('color', 'Colour', '#9a9792')] },

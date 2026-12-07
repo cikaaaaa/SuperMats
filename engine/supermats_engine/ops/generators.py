@@ -81,6 +81,32 @@ def fractal(size: int, cells: int, rng: np.random.Generator, octaves: int = 4) -
     return total / max(norm, 1e-6)
 
 
+def _sample(grid: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Bilinear lookup in a periodic grid at fractional cell coordinates."""
+    gh, gw = grid.shape
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = x - x0, y - y0
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    xi, yi = x0.astype(np.int64) % gw, y0.astype(np.int64) % gh
+    xj, yj = (xi + 1) % gw, (yi + 1) % gh
+    top = grid[yi, xi] * (1 - fx) + grid[yi, xj] * fx
+    bottom = grid[yj, xi] * (1 - fx) + grid[yj, xj] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def _fbm(u: np.ndarray, v: np.ndarray, rng: np.random.Generator, cells: int, octaves: int = 5):
+    """Periodic fractal noise at texture coordinates u, v (0..1 = one repeat)."""
+    total = np.zeros_like(u)
+    amp, norm = 1.0, 0.0
+    for i in range(octaves):
+        c = cells * 2**i
+        grid = rng.random((c, c)).astype(np.float32)
+        total += amp * _sample(grid, u * c, v * c)
+        norm += amp
+        amp *= 0.5
+    return total / norm
+
+
 def _mix(a: np.ndarray, b: np.ndarray, t: np.ndarray) -> np.ndarray:
     t = t[..., None] if t.ndim == 2 else t
     return a * (1 - t) + b * t
@@ -173,34 +199,58 @@ def brick(size, p, rng) -> Result:
 
 
 def planks(size, p, rng) -> Result:
+    """Flat-sawn boards: arched growth rings, fine fibres, thin dark joints."""
     count = int(_num(p, "planks", 5, 1, 30))
     segments = int(_num(p, "segments", 2, 1, 8))
-    gap = _num(p, "gap", 3, 0, 20) / 100 * size / count
+    gap = _num(p, "gap", 0.8, 0, 20) / 100 * size / count
     y, x = np.mgrid[0:size, 0:size].astype(np.float32) + 0.5  # pixel centres
     v = x / size * count  # planks run vertically (along y)
     col = np.floor(v).astype(np.int64)
     offset = _per_tile(col, rng)
     u = (y / size + offset) * segments
     seg = np.floor(u).astype(np.int64)
-    fu, fv = u - seg, v - col
+    fu, fv = u - seg, v - col  # along / across the board, 0..1
     edge = np.minimum(
         np.minimum(fv, 1 - fv) * size / count, np.minimum(fu, 1 - fu) * size / segments
     )
-    h = _smooth((edge - gap / 2) / max(1.0, size / count * 0.04))
+    h = _smooth((edge - gap / 2) / max(1.0, size / count * 0.012))
     ids = (col % count) * 1009 + (seg % segments)
-    board = _per_tile(ids, rng)
-    # Grain: stretched noise along the plank, warped into growth rings.
-    scale = _num(p, "grain", 50, 0, 100) / 100
-    warp = noise(size, 4, rng) * 3 + board * 7
-    rings = np.sin((fv * (6 + 18 * scale) + warp + fractal(size, 6, rng) * 2) * np.pi * 2)
-    streak = fractal(size, 24, rng)
-    t = np.clip(0.5 + 0.35 * rings + 0.3 * (streak - 0.5), 0, 1)
-    light, dark = _hex(p.get("color"), "#c08a5a"), _hex(p.get("color2"), "#7a4a2a")
-    tone = (board - 0.5) * _num(p, "variation", 40, 0, 100) / 100 * 0.5
-    wood = _mix(light[None, None], dark[None, None], t) * (1 + tone[..., None])
-    rgb = _mix(np.full_like(wood, 35.0), wood, h)
-    height = h * (0.85 + 0.15 * (1 - t))
-    rough = np.clip(0.55 + 0.25 * t - 0.1 * h * _num(p, "gloss", 30, 0, 100) / 100, 0, 1)
+    # Per-board random values; the pattern uses only board-local
+    # coordinates, so it continues across the texture's edges.
+    uniq, inv = np.unique(ids, return_inverse=True)
+    inv = inv.reshape(ids.shape)
+    n = len(uniq)
+    centre = (0.2 + 0.6 * rng.random(n))[inv]
+    phase = (rng.random(n) * 10)[inv]
+    tilt = ((rng.random(n) - 0.5) * 0.6)[inv]
+    tone_b = rng.random(n)[inv]
+    board_len = size / segments / (size / count)  # board length in widths
+    density = 4 + 10 * _num(p, "grain", 50, 0, 100) / 100
+    a = fv - centre + tilt * fu
+    wobble = 0.04 * np.sin(fu * 6.28 * 1.3 + phase) + 0.02 * np.sin(fu * 6.28 * 3.1 + phase * 2)
+    # Cathedral arches: rings are where (across^2 + along) is constant.
+    r = np.abs(a + wobble) ** 1.6 * 4 + fu * board_len * 0.08 + phase
+    ring = r * density
+    t = ring - np.floor(ring)
+    late = _smooth((t - 0.72) / 0.18) * (1 - _smooth((t - 0.95) / 0.05))  # thin dark late-wood band
+    # Where rings get closer than a few pixels, fade them out instead of
+    # letting them alias into moire.
+    per_px = np.abs(np.gradient(ring, axis=1)) + np.abs(np.gradient(ring, axis=0))
+    late = late * np.clip(1.6 - per_px * 6, 0, 1)
+    fibre_grid = rng.random((64, 512)).astype(np.float32)
+    fibres = _sample(fibre_grid, fv * 512 + phase * 37, fu * 6 + phase)  # long thin streaks
+    light, dark = _hex(p.get("color"), "#c39a6b"), _hex(p.get("color2"), "#8a5a34")
+    var = _num(p, "variation", 40, 0, 100) / 100
+    streak_grid = rng.random((16, 64)).astype(np.float32)
+    streaks = _sample(streak_grid, fv * 64 + phase * 11, fu * 2 + phase)  # broad colour bands
+    mix_t = 0.5 * late + 0.4 * (fibres - 0.5) + 0.35 * (streaks - 0.5) + 0.2
+    wood = _mix(light[None, None], dark[None, None], np.clip(mix_t, 0, 1))
+    wood = wood * (1 + (tone_b[..., None] - 0.5) * 0.35 * var)
+    joint_rgb = dark[None, None] * 0.45
+    rgb = _mix(joint_rgb, wood, h)
+    height = h * (0.92 + 0.06 * (1 - late) + 0.02 * fibres)
+    gloss = _num(p, "gloss", 30, 0, 100) / 100
+    rough = np.clip(0.75 - 0.4 * gloss + 0.12 * late + 0.1 * (1 - h), 0, 1)
     return Result(_color_image(rgb), height, rough, _num(p, "width_mm", 1000, 10, 100000))
 
 
@@ -297,22 +347,29 @@ def terrazzo(size, p, rng) -> Result:
 
 
 def marble(size, p, rng) -> Result:
+    """Veins from domain-warped ridged noise: they branch, fade and swirl."""
     base, vein = _hex(p.get("color"), "#eeebe5"), _hex(p.get("color2"), "#6b6660")
-    y, x = np.mgrid[0:size, 0:size].astype(np.float32) + 0.5  # pixel centres
-    turb = fractal(size, 3, rng, 5)
-    turb2 = fractal(size, 5, rng, 5)
-    freq = int(_num(p, "veins", 3, 1, 12))
-    strength = _num(p, "turbulence", 70, 0, 100) / 100 * 18
+    y, x = (np.mgrid[0:size, 0:size].astype(np.float32) + 0.5) / size
+    swirl = _num(p, "turbulence", 70, 0, 100) / 100
+    cells = int(_num(p, "veins", 3, 1, 12))
+    # Warp the coordinates by noise (twice) so veins meander like real stone.
+    qx = _fbm(x, y, rng, 2, 4)
+    qy = _fbm(x, y, rng, 2, 4)
+    wx = x + swirl * 0.35 * (qx - 0.5)
+    wy = y + swirl * 0.35 * (qy - 0.5)
+    field = _fbm(wx, wy, rng, cells, 5)
     sharp = _num(p, "sharpness", 50, 0, 100) / 100
-    # Integer frequencies along a diagonal keep the pattern periodic.
-    main = 1 - np.abs(np.sin((x + y) / size * freq * np.pi + turb * strength))
-    fine = 1 - np.abs(np.sin((x - y) / size * (freq * 2 + 1) * np.pi + turb2 * strength * 1.3))
-    veins = np.clip(main ** (3 + 30 * sharp) + 0.45 * fine ** (8 + 40 * sharp), 0, 1)
-    cloud = fractal(size, 4, rng)
-    haze = _smooth(main**2 * 1.2)  # soft glow around the main veins
-    body = base[None, None] * (0.93 + 0.1 * cloud[..., None])
-    rgb = _mix(body, vein[None, None] * 0.6 + body * 0.4, haze * 0.25)
-    rgb = _mix(rgb, vein[None, None], veins * 0.85)
+    ridge = 1 - np.abs(field - 0.5) * 2  # 1 on the vein line
+    main = ridge ** (8 + 40 * sharp)
+    fine_field = _fbm(wx * 1.0, wy * 1.0, rng, cells * 3, 4)
+    fine = (1 - np.abs(fine_field - 0.5) * 2) ** (20 + 60 * sharp) * 0.5
+    fade = _smooth((_fbm(x, y, rng, 3, 3) - 0.3) / 0.4)  # veins come and go
+    veins = np.clip(main * (0.4 + 0.6 * fade) + fine * fade, 0, 1)
+    haze = ridge**3 * 0.18
+    cloud = _fbm(x, y, rng, 4, 4)
+    body = base[None, None] * (0.94 + 0.09 * cloud[..., None])
+    rgb = _mix(body, vein[None, None] * 0.5 + body * 0.5, haze)
+    rgb = _mix(rgb, vein[None, None], veins * 0.9)
     gloss = _num(p, "gloss", 80, 0, 100) / 100
     rough = np.clip(0.6 - 0.55 * gloss + 0.05 * veins, 0, 1)
     height = 0.7 + 0.02 * cloud
