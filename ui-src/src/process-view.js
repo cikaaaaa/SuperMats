@@ -1,6 +1,6 @@
 import { on, send } from './bridge.js';
 import { $, button, el, openSheet } from './dom.js';
-import { buildSteps, canApply, defaultProcessState, progressText, resultText, SIZE_CHOICES, undoTitle } from './processing.js';
+import { buildSteps, canApply, defaultProcessState, dragCrop, MIN_CROP_SIZE, progressText, resultText, roundCrop, SIZE_CHOICES, undoTitle } from './processing.js';
 import { aiText } from './state.js';
 
 // The processing sheet: one material, live before/after preview.
@@ -83,9 +83,91 @@ function check(label, key, onChange) {
 
 function cropInputs() {
   const crop = current.state.crop;
+  const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
   const field = (side, label) => el('label', { class: 'sm-crop' }, el('span', {}, label),
-    el('input', { type: 'number', min: 0, max: 45, step: 1, value: crop[side], oninput: (e) => { crop[side] = Math.min(45, Math.max(0, Number(e.target.value) || 0)); changed(); } }));
+    el('input', {
+      type: 'number', min: 0, max: 95, step: 1, value: crop[side], 'data-crop': side,
+      oninput: (e) => {
+        const room = 100 - MIN_CROP_SIZE - crop[opposite[side]];
+        crop[side] = Math.min(room, Math.max(0, Number(e.target.value) || 0));
+        placeCropBox();
+        changed();
+      },
+    }));
   return el('div', { class: 'sm-crops' }, field('left', 'Left'), field('top', 'Top'), field('right', 'Right'), field('bottom', 'Bottom'));
+}
+
+// Before image with a crop box on it: drag inside to move, drag a corner to
+// resize. Only the box and the number fields update while dragging; the
+// preview follows (debounced) like any other change.
+function beforeFigure() {
+  const box = el('div', { id: 'proc-cropbox', class: 'sm-cropbox', title: 'Drag to choose the part of the image to use' },
+    ...['nw', 'ne', 'sw', 'se'].map((h) => el('span', { class: `sm-crophandle sm-crophandle--${h}`, 'data-handle': h })));
+  const img = el('img', { id: 'proc-before', alt: 'Before', src: current.preview?.before || '' });
+  const frame = el('span', { class: 'sm-cropframe' }, img, box);
+  box.addEventListener('pointerdown', (e) => startCropDrag(e, frame, e.target.dataset.handle || 'move'));
+  return el('figure', {}, el('div', { class: 'sm-cropwrap' }, frame), el('figcaption', {}, 'Before (drag the box to crop)'));
+}
+
+function placeCropBox() {
+  const box = $('#proc-cropbox');
+  if (!box || !current) return;
+  const c = current.state.crop;
+  Object.assign(box.style, { left: `${c.left}%`, top: `${c.top}%`, right: `${c.right}%`, bottom: `${c.bottom}%` });
+  const cropped = c.left || c.top || c.right || c.bottom;
+  box.classList.toggle('is-active', Boolean(cropped));
+  document.querySelectorAll('[data-crop]').forEach((input) => { input.value = c[input.dataset.crop]; });
+}
+
+function startCropDrag(event, frame, handle) {
+  event.preventDefault();
+  const rect = frame.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const start = { x: event.clientX, y: event.clientY, crop: { ...current.state.crop } };
+  const target = event.currentTarget;
+  target.setPointerCapture?.(event.pointerId);
+  const move = (e) => {
+    const dx = ((e.clientX - start.x) / rect.width) * 100;
+    const dy = ((e.clientY - start.y) / rect.height) * 100;
+    current.state.crop = roundCrop(dragCrop(start.crop, handle, dx, dy));
+    placeCropBox();
+    changed();
+  };
+  const end = () => {
+    target.removeEventListener('pointermove', move);
+    target.removeEventListener('pointerup', end);
+    target.removeEventListener('pointercancel', end);
+  };
+  target.addEventListener('pointermove', move);
+  target.addEventListener('pointerup', end);
+  target.addEventListener('pointercancel', end);
+}
+
+function tilingSection(s) {
+  const smart = s.seamlessMode === 'smart';
+  const showTiles = () => { if (s.seamless || s.noRepeat) current.tiled = true; render(); };
+  const newArrangement = () => { s.seed = Math.floor(Math.random() * 1e6); changed(); };
+  return section('Tiling',
+    check('Make seamless', 'seamless', showTiles),
+    s.seamless && !s.noRepeat ? el('div', { class: 'sm-sub' },
+      select('Method', 'seamlessMode', [['smart', 'Smart: whole material (recommended)'], ['organic', 'Organic edge blend'], ['blend', 'Straight edge blend']]),
+      slider(smart ? 'Join width' : 'Edge blend', 'blend', 5, 50, 1, '%'),
+      smart ? slider('Even lighting', 'lighting', 0, 100, 1, '%') : '',
+      smart ? slider('Calm spots', 'spots', 0, 100, 1, '%') : '',
+      smart ? slider('Move join ↔', 'offsetX', 0, 99, 1, '%') : '',
+      smart ? slider('Move join ↕', 'offsetY', 0, 99, 1, '%') : '',
+      smart ? el('p', { class: 'sm-small sm-muted' }, 'Evens out light across the whole texture, then joins the edges along the least visible path. The texture gets slightly smaller and the material is scaled to match, so the pattern keeps its real size.') : '') : '',
+    check('Avoid repeats (bigger texture)', 'noRepeat', showTiles),
+    s.noRepeat ? el('div', { class: 'sm-sub' },
+      el('div', { class: 'sm-row sm-row--wrap' },
+        select('Size', 'noRepeatFactor', [[1.5, '1.5× larger'], [2, '2× larger'], [3, '3× larger']]),
+        button('New arrangement', newArrangement, { class: 'sm-button sm-button--small' })),
+      slider('Even lighting', 'lighting', 0, 100, 1, '%'),
+      slider('Calm spots', 'spots', 0, 100, 1, '%'),
+      el('p', { class: 'sm-small sm-muted' }, 'Builds a larger, seamless texture from rearranged pieces of this one, so the same marks don\'t repeat every tile. The material grows to match (up to 4096 px).')) : '',
+    check('Randomize (subtle variation)', 'randomize', render),
+    s.randomize ? el('div', {}, slider('Strength', 'strength', 0, 100),
+      button('New variation', newArrangement, { class: 'sm-button sm-button--small' })) : '');
 }
 
 function section(title, ...children) {
@@ -98,7 +180,7 @@ function render() {
   const body = current.sheet.body;
   body.replaceChildren(
     el('div', { class: 'sm-compare' },
-      el('figure', {}, el('img', { id: 'proc-before', alt: 'Before', src: current.preview?.before || '' }), el('figcaption', {}, 'Before')),
+      beforeFigure(),
       el('figure', {},
         current.tiled
           ? el('div', { id: 'proc-after', class: 'sm-tiled', style: `background-image:url("${current.preview?.after || ''}")`, role: 'img', 'aria-label': 'After, tiled 3×3' })
@@ -125,15 +207,9 @@ function render() {
         select('Rotate', 'rotate', [[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']]),
         check('Flip horizontally', 'flipH'),
         check('Flip vertically', 'flipV')),
-      el('p', { class: 'sm-small sm-muted' }, 'Crop (% from each edge)'),
+      el('p', { class: 'sm-small sm-muted' }, 'Crop (% from each edge). Or drag the box on the Before image.'),
       cropInputs()),
-    section('Tiling',
-      check('Make seamless', 'seamless', render),
-      s.seamless ? el('div', {}, select('Edges', 'seamlessMode', [['organic', 'Organic (hides the join)'], ['blend', 'Straight blend']]),
-        slider('Edge blend', 'blend', 5, 50, 1, '%')) : '',
-      check('Randomize (subtle variation)', 'randomize', render),
-      s.randomize ? el('div', {}, slider('Strength', 'strength', 0, 100),
-        button('New variation', () => { s.seed = Math.floor(Math.random() * 1e6); changed(); }, { class: 'sm-button sm-button--small' })) : ''),
+    tilingSection(s),
     section('Save as',
       el('div', { class: 'sm-row sm-row--wrap' },
         select('Format', 'format', [['auto', 'Same as original'], ['jpg', 'JPG (smaller)'], ['png', 'PNG (lossless)']]),
@@ -146,6 +222,7 @@ function render() {
         button('Create variations', variations, { id: 'proc-vars' }),
         el('select', { id: 'proc-count', 'aria-label': 'Number of variations' }, [2, 3, 4, 6, 8].map((n) => el('option', { value: n, selected: n === 4 }, `${n}`)))),
       button('Reset', () => { current.state = newState(); current.compare = null; render(); changed(); })));
+  placeCropBox();
 }
 
 // Progress bar and Cancel button while a job runs on this material.

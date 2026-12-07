@@ -105,6 +105,7 @@ def image_process(params: dict, job: Job = NO_JOB) -> dict:
         "seconds": round(time.monotonic() - started, 2),
         "notes": ctx.notes,
         "ai": ctx.ai_used or None,
+        "world_scale": [round(v, 6) for v in ctx.world_scale],
     }
 
 

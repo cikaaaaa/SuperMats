@@ -18,7 +18,13 @@ export function defaultProcessState() {
     crop: { left: 0, top: 0, right: 0, bottom: 0 }, // percent cut from each edge
     seamless: false,
     blend: 25,
-    seamlessMode: 'organic', // organic | blend
+    seamlessMode: 'smart', // smart | organic | blend
+    lighting: 60, // even out light and colour drifts (smart seamless, no-repeat)
+    spots: 0, // tone down stand-out marks
+    offsetX: 0, // move the join, % of the image
+    offsetY: 0,
+    noRepeat: false, // bigger texture made of rearranged pieces
+    noRepeatFactor: 2,
     randomize: false,
     strength: 50,
     seed: 1,
@@ -41,7 +47,15 @@ export function buildSteps(s) {
   if (s.flipV) steps.push({ op: 'flip', direction: 'vertical' });
   if (s.size === 'resize') steps.push({ op: 'resize', max_side: num(s.resizeTo) });
   if (s.size === 'upscale') steps.push({ op: 'upscale', factor: num(s.upscale), quality: s.upscaleQuality || 'auto' });
-  if (s.seamless) steps.push({ op: 'seamless', blend: num(s.blend), mode: s.seamlessMode || 'blend', seed: num(s.seed) || 1 });
+  if (s.noRepeat) {
+    // Built from pieces and joined like Smart seamless, so it tiles by itself.
+    steps.push({ op: 'norepeat', factor: num(s.noRepeatFactor) || 2, seed: num(s.seed) || 1, lighting: num(s.lighting), spots: num(s.spots) });
+  } else if (s.seamless) {
+    const mode = s.seamlessMode || 'smart';
+    const step = { op: 'seamless', blend: num(s.blend), mode, seed: num(s.seed) || 1 };
+    if (mode === 'smart') Object.assign(step, { lighting: num(s.lighting), spots: num(s.spots), offset_x: num(s.offsetX) / 100, offset_y: num(s.offsetY) / 100 });
+    steps.push(step);
+  }
   const adjust = { brightness: num(s.brightness), contrast: num(s.contrast), saturation: num(s.saturation), hue: num(s.hue) };
   if (Object.values(adjust).some(Boolean)) steps.push({ op: 'adjust', ...adjust });
   if (s.randomize) steps.push({ op: 'randomize', seed: num(s.seed), strength: num(s.strength) });
@@ -64,7 +78,7 @@ export function resultText(preview, maxPx) {
 
 // Short label for the processing title shown in SketchUp's Undo menu.
 export function undoTitle(s) {
-  const names = { crop: 'Crop', rotate: 'Rotate', flip: 'Flip', resize: 'Resize', upscale: 'Upscale', seamless: 'Make Seamless', adjust: 'Adjust Colours', randomize: 'Randomize' };
+  const names = { crop: 'Crop', rotate: 'Rotate', flip: 'Flip', resize: 'Resize', upscale: 'Upscale', seamless: 'Make Seamless', norepeat: 'Avoid Repeats', adjust: 'Adjust Colours', randomize: 'Randomize' };
   const ops = [...new Set(buildSteps(s).map((st) => names[st.op]))];
   if (!ops.length) return 'Convert Texture';
   return ops.length > 2 ? 'Process Texture' : ops.join(' + ');
@@ -107,4 +121,29 @@ export function pbrRequest(s) {
 export function progressText(fraction, message) {
   const pct = Math.round((Number(fraction) || 0) * 100);
   return message ? `${pct}% · ${message}` : `${pct}%`;
+}
+
+// ----- Crop box -----
+
+export const MIN_CROP_SIZE = 5; // percent of the image that must remain each way
+
+// Moves or resizes the crop (percent cut from each edge) by a drag of
+// (dx, dy) percent. handle: "move" or a corner "nw" | "ne" | "sw" | "se".
+export function dragCrop(crop, handle, dx, dy) {
+  const c = { ...crop };
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  if (handle === 'move') {
+    const mx = clamp(dx, -c.left, c.right);
+    const my = clamp(dy, -c.top, c.bottom);
+    return { left: c.left + mx, right: c.right - mx, top: c.top + my, bottom: c.bottom - my };
+  }
+  if (handle.includes('w')) c.left = clamp(c.left + dx, 0, 100 - c.right - MIN_CROP_SIZE);
+  if (handle.includes('e')) c.right = clamp(c.right - dx, 0, 100 - c.left - MIN_CROP_SIZE);
+  if (handle.includes('n')) c.top = clamp(c.top + dy, 0, 100 - c.bottom - MIN_CROP_SIZE);
+  if (handle.includes('s')) c.bottom = clamp(c.bottom - dy, 0, 100 - c.top - MIN_CROP_SIZE);
+  return c;
+}
+
+export function roundCrop(crop) {
+  return Object.fromEntries(Object.entries(crop).map(([k, v]) => [k, Math.round(v * 10) / 10]));
 }

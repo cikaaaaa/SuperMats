@@ -87,7 +87,8 @@ module SuperMats
         proc_obj = processing
         start_job(name)
         process(proc_obj, name, payload['steps'], payload) do |result|
-          proc_obj.apply(name, result['path'], title: payload['title'] || 'Process Texture')
+          proc_obj.apply(name, result['path'], title: payload['title'] || 'Process Texture',
+                                               world_scale: Array(result['world_scale']).first || 1.0)
           finish_job(name, applied_message(name, result))
         end
       end
@@ -208,6 +209,8 @@ module SuperMats
       def applied_message(name, result)
         text = "#{name}: new texture #{result['width']}×#{result['height']} px"
         text += " (limited to #{max_px} px)" if result['limited']
+        scale = Array(result['world_scale']).first.to_f
+        text += format(', real size ×%.2f', scale) if scale.positive? && (scale - 1).abs > 0.01
         text += result['ai'] == 'gpu' ? ' with Local AI (graphics card)' : ' with Local AI (processor)' if result['ai']
         notes = Array(result['notes'])
         notes.empty? ? text : "#{text}. #{notes.join(' ')}"

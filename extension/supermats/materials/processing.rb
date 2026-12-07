@@ -57,10 +57,14 @@ module SuperMats
 
       # Uses the image at path as the material's texture. The texture keeps
       # its real-world width; height follows the new aspect ratio.
-      def apply(name, image_path, title: 'Process Texture')
+      # world_scale: how much real-world width the new image covers compared
+      # with the old one (seamless trims, no-repeat enlarges), so the pattern
+      # keeps its real size.
+      def apply(name, image_path, title: 'Process Texture', world_scale: 1.0)
         material = @manager.find!(name)
         texture = material.texture || raise(OperationError, "'#{name}' has no texture")
-        width = texture.width
+        scale = world_scale.to_f
+        width = texture.width * (scale.positive? ? scale : 1.0)
         original = remember_original(material) if @keep_originals && !original_file(material)
         @manager.operation(title) do
           store_original(material, original, texture) if original

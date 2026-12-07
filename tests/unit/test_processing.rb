@@ -63,6 +63,11 @@ class TestProcessing < Minitest::Test
     assert_equal [[:start, 'SuperMats: Process Texture'], [:commit]] * 2, @model.operations
   end
 
+  def test_apply_scales_real_size_by_world_scale
+    @processing.apply('Brick', @new_image, world_scale: 0.85)
+    assert_in_delta 17.0, @brick.texture.width
+  end
+
   def test_apply_without_keeping_originals
     processing = SuperMats::Materials::Processing.new(@model, @manager, cache_dir: @dir, keep_originals: false)
     processing.apply('Brick', @new_image)
@@ -174,6 +179,13 @@ class TestProcessingController < Minitest::Test
     @engine.reply(0, { 'basic' => 'data:a', 'ai' => 'data:b', 'device' => 'gpu' })
     reply = last('process:ai_compare')
     assert_equal ['Brick', 'data:b', 'gpu'], [reply[:name], reply[:ai], reply[:device]]
+  end
+
+  def test_apply_passes_world_scale_from_engine
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [{ 'op' => 'norepeat', 'factor' => 2 }] })
+    @engine.reply(0, { 'path' => @out, 'width' => 1024, 'height' => 1024, 'world_scale' => [2.0, 2.0] })
+    assert_in_delta 2 * 20.0, @brick.texture.width
+    assert_match(/real size ×2\.00/, last('process:job')[:message])
   end
 
   def test_apply_twice_is_refused_while_busy

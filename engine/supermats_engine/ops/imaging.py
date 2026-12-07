@@ -21,6 +21,7 @@ from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from ..ai import local as local_ai
 from ..jobs import NO_JOB, Cancelled, Job
+from . import tiling
 
 # 16K x 16K: large enough for any texture we accept, small enough to refuse
 # "decompression bomb" files.
@@ -28,7 +29,9 @@ Image.MAX_IMAGE_PIXELS = 16384 * 16384
 
 DEFAULT_MAX_PX = 8192
 OUTPUT_FORMATS = {"png": "PNG", "jpg": "JPEG"}
-OPERATIONS = ["resize", "upscale", "adjust", "rotate", "flip", "crop", "seamless", "randomize"]
+OPERATIONS = [
+    "resize", "upscale", "adjust", "rotate", "flip", "crop", "seamless", "norepeat", "randomize",
+]
 
 
 class StepError(ValueError):
@@ -45,6 +48,10 @@ class Context:
     span: tuple[float, float] = (0.0, 1.0)  # progress range of the current step
     notes: list[str] = field(default_factory=list)  # told to the user afterwards
     ai_used: str = ""  # "gpu" or "cpu" when Local AI ran
+    # How much real-world area the result covers compared with the source
+    # (crop and seamless trim it, no-repeat enlarges it). SketchUp scales the
+    # material by this so the pattern keeps its real size.
+    world_scale: tuple[float, float] = (1.0, 1.0)
 
 
 # ---------------------------------------------------------------- files
@@ -359,6 +366,7 @@ def crop(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
         raise StepError("The crop area is too small")
     lw, lh = ctx.logical_size
     ctx.logical_size = (max(1, round(lw * (right - left))), max(1, round(lh * (bottom - top))))
+    _scale_world(ctx, right - left, bottom - top)
     w, h = img.size
     box = (
         round(w * left),
@@ -369,8 +377,86 @@ def crop(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
     return img.crop(box)
 
 
-def seamless(img: Image.Image, params: dict, _ctx: Context) -> Image.Image:
-    """Make the texture tile without visible seams.
+def _scale_world(ctx: Context, sx: float, sy: float) -> None:
+    ctx.world_scale = (ctx.world_scale[0] * sx, ctx.world_scale[1] * sy)
+
+
+def _seed(params: dict) -> int:
+    return int(_clamp(params.get("seed", 1), 0, 2**31 - 1))
+
+
+def _prepare(img: Image.Image, params: dict) -> tuple[np.ndarray, str]:
+    """Array for tiling work, with even lighting and spot reduction applied."""
+    arr, mode = tiling.to_array(img)
+    arr = tiling.even_lighting(arr, _clamp(params.get("lighting", 60), 0, 100) / 100.0)
+    arr = tiling.reduce_spots(arr, _clamp(params.get("spots", 0), 0, 100) / 100.0, in_place=True)
+    return arr, mode
+
+
+def seamless(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
+    """Make the texture tile without visible joins.
+
+    mode "smart" (default): even out the lighting across the whole image,
+    then join opposite edges along the least visible path (see
+    :mod:`tiling`). The join can be moved with offset_x / offset_y (0..1).
+    The result is smaller by the overlap; the material shrinks to match so
+    the pattern keeps its real size. Modes "organic" and "blend" are the
+    older edge blends and keep the size.
+    """
+    mode = params.get("mode", "smart")
+    if mode == "smart":
+        return _smart_seamless(img, params, ctx)
+    return _blend_seamless(img, params)
+
+
+def _smart_seamless(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
+    overlap = _clamp(params.get("blend", 25), 5, 50) / 100.0 * 0.6
+    w, h = img.size
+    if w < 16 or h < 16:
+        return img.copy()
+    ox, oy = max(4, round(w * overlap)), max(4, round(h * overlap))
+    keep_x, keep_y = (w - ox) / w, (h - oy) / h
+    lw, lh = ctx.logical_size
+    ctx.logical_size = (max(1, round(lw * keep_x)), max(1, round(lh * keep_y)))
+    _scale_world(ctx, keep_x, keep_y)
+    arr, mode = _prepare(img, params)
+    dx = int(_clamp(params.get("offset_x", 0), 0, 1) * w)
+    dy = int(_clamp(params.get("offset_y", 0), 0, 1) * h)
+    if dx or dy:
+        arr = np.roll(arr, (-dy, -dx), axis=(0, 1))
+    out = tiling.make_tileable(arr, job=ctx.job, pixels=(ox, oy))
+    return tiling.from_array(out, mode)
+
+
+# Largest side of a no-repeat texture (memory: about 1 GB while it is built).
+NOREPEAT_MAX_PX = 4096
+
+
+def norepeat(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
+    """A larger texture without obvious repeats, made from pieces of this one.
+
+    factor: how much larger (1.5-3x each way). The material grows by the same
+    factor, so the pattern keeps its real size but repeats far less often.
+    """
+    factor = _clamp(params.get("factor", 2), 1.25, 3)
+    w, h = img.size
+    lw, lh = ctx.logical_size
+    limit = min(ctx.max_px, NOREPEAT_MAX_PX)
+    scale = min(factor, limit / max(lw, lh))
+    if scale < factor:
+        ctx.limited = True
+    ctx.logical_size = (max(1, round(lw * scale)), max(1, round(lh * scale)))
+    _scale_world(ctx, scale, scale)
+    arr, mode = _prepare(img, params)
+    out = tiling.synthesize(
+        arr, scale, seed=_seed(params), job=ctx.job, span=ctx.span,
+        max_side=max(img.size) * 3 if ctx.preview else limit,
+    )
+    return tiling.from_array(out, mode)
+
+
+def _blend_seamless(img: Image.Image, params: dict) -> Image.Image:
+    """Older edge blend, kept for "organic" and "blend" modes.
 
     The image is blended with a copy shifted by half its size. Near the
     edges the shifted copy is used: its edges come from the middle of the
@@ -389,7 +475,7 @@ def seamless(img: Image.Image, params: dict, _ctx: Context) -> Image.Image:
 
     weight = np.outer(ramp(h), ramp(w))
     if params.get("mode", "blend") == "organic":
-        weight = _organic(weight, int(_clamp(params.get("seed", 1), 0, 2**31 - 1)))
+        weight = _organic(weight, _seed(params))
     # One channel at a time: an 8K image needs ~256 MB per float channel
     # instead of ~1 GB for all of them at once.
     channels = []
@@ -462,6 +548,7 @@ STEPS: dict[str, Callable[[Image.Image, dict, Context], Image.Image]] = {
     "flip": flip,
     "crop": crop,
     "seamless": seamless,
+    "norepeat": norepeat,
     "randomize": randomize,
 }
 
