@@ -1,0 +1,36 @@
+plugins: rubocop-sketchup
+
+AllCops:
+  TargetRubyVersion: 3.2
+  NewCops: enable
+  SketchUp:
+    SourcePath: extension
+    TargetSketchUpVersion: 2024
+  Exclude:
+    - 'ui-src/**/*'
+    - 'engine/**/*'
+    - 'vendor/**/*'
+
+SketchupDeprecations:
+  Enabled: true
+
+SketchupPerformance:
+  Enabled: true
+
+SketchupRequirements:
+  Enabled: true
+
+SketchupSuggestions:
+  Enabled: true
+
+Style/Documentation:
+  Enabled: false
+
+Metrics/MethodLength:
+  Max: 25
+
+Metrics/ClassLength:
+  Max: 200
+
+Metrics/AbcSize:
+  Max: 25

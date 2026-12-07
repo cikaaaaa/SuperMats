@@ -1,0 +1,27 @@
+# Build output
+dist/
+engine/build/
+engine/dist/
+extension/supermats/html/*
+!extension/supermats/html/.gitkeep
+extension/supermats/bin/supermats-engine*
+!extension/supermats/bin/README.md
+
+# Dependencies
+ui-src/node_modules/
+.bundle/
+vendor/
+Gemfile.lock
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

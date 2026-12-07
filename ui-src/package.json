@@ -1,0 +1,14 @@
+{
+  "name": "supermats-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "eslint src"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}
