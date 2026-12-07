@@ -13,7 +13,7 @@ from . import __version__
 from .ai import local as local_ai
 from .jobs import NO_JOB, Job
 from .library import Library, LibraryError
-from .ops import imaging, pbr
+from .ops import generators, imaging, pbr
 from .providers import registry
 
 try:  # Pillow errors for unreadable or oversized images
@@ -167,6 +167,97 @@ def pbr_generate(params: dict, job: Job = NO_JOB) -> dict:
     return {"maps": paths, "width": img.width, "height": img.height}
 
 
+# --------------------------------------------------------------- generators
+
+GENERATOR_PREVIEW_PX = 384
+
+
+def _from_image(params: dict, size: int, preview: bool) -> generators.Result:
+    """kind "image": the user's own picture as the material's texture."""
+    src = _source(params)
+    if preview:
+        img, _full = imaging.open_preview(src, size)
+    else:
+        img = imaging.fit_within(imaging.open_image(src), size)
+    width_mm = float((params.get("params") or {}).get("width_mm") or 1000)
+    return generators.Result(img.convert("RGB"), None, None, width_mm)
+
+
+def _generated(params: dict, size: int, job: Job = NO_JOB, preview: bool = False):
+    if params.get("kind") == "image":
+        result = _from_image(params, size, preview)
+    else:
+        result = generators.generate(params.get("kind"), params.get("params"), size, job)
+    pbr_params = {"normal_strength": 3, "ao_strength": 0.5, **(params.get("pbr") or {})}
+    maps = pbr.generate(
+        result.color,
+        pbr_params,
+        ("normal", "roughness", "ao", "height"),
+        job,
+        height=result.height,
+        roughness=result.roughness,
+    )
+    return result, maps
+
+
+def generate_preview(params: dict) -> dict:
+    """A generated material at preview size: colour, maps and a lit view."""
+    result, maps = _generated(params, int(params.get("size", GENERATOR_PREVIEW_PX)), preview=True)
+    return {
+        "color": imaging.data_url(result.color),
+        "maps": {k: imaging.data_url(v) for k, v in maps.items()},
+        "shaded": imaging.data_url(pbr.shaded_preview(result.color, maps)),
+        "width_mm": result.width_mm,
+        "kinds": sorted(generators.GENERATORS),
+    }
+
+
+def _average_hex(img) -> str:
+    r, g, b = (
+        int(v)
+        for v in img.convert("RGB").resize((1, 1), imaging.Image.Resampling.BOX).getpixel((0, 0))
+    )
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def generate_create(params: dict, job: Job = NO_JOB) -> dict:
+    """Writes a generated material (colour + maps) and returns it as a
+    library-style item that the extension can add to the model or library."""
+    out_dir = params.get("out_dir")
+    if not out_dir:
+        raise UserError("No output folder given")
+    os.makedirs(out_dir, exist_ok=True)
+    size = int(
+        imaging._clamp(params.get("size", 2048), 256, min(_max_px(params), generators.MAX_SIZE))
+    )
+    job.progress(0.05, "generating")
+    result, maps = _generated(params, size, job)
+    stem = re.sub(
+        r'[<>:"/\\|?*\x00-\x1f]', "_", str(params.get("name") or params.get("kind") or "material")
+    )
+    stem = (stem.strip() or "material")[:60]
+    tag = uuid.uuid4().hex[:8]
+    job.progress(0.85, "saving")
+    texture = os.path.join(out_dir, f"{stem}-{tag}.png")
+    result.color.save(texture, "PNG", compress_level=3)
+    wanted = params.get("maps") or ["normal", "roughness", "ao"]
+    paths = {}
+    for kind in ("normal", "roughness", "ao", "height"):
+        if kind in wanted and kind in maps:
+            path = os.path.join(out_dir, f"{stem}-{tag}_{kind}.png")
+            maps[kind].save(path, "PNG", compress_level=1)
+            paths[kind] = path
+    return {
+        "name": str(params.get("name") or stem),
+        "texture": texture,
+        "maps": paths,
+        "width_mm": float(params.get("width_mm") or result.width_mm),
+        "color": _average_hex(result.color),
+        "pbr": {"roughness_factor": 1.0, "metallic_factor": float(result.metallic)},
+        "px": [result.color.width, result.color.height],
+    }
+
+
 # ------------------------------------------------------------------ library
 
 
@@ -264,6 +355,8 @@ METHODS = {
     "ping": ping,
     "capabilities": capabilities,
     "ai.test": ai_test,
+    "generate.preview": generate_preview,
+    "generate.create": generate_create,
     "ai.compare": ai_compare,
     "image.info": image_info,
     "image.process": image_process,
@@ -286,7 +379,14 @@ JOB_METHODS = {
     "pbr.generate",
     "ai.test",
     "ai.compare",
+    "generate.create",
 }
 
 # Errors whose message is meant for the user (no stack trace in the log).
-USER_ERRORS = (UserError, LibraryError, imaging.StepError, *_IMAGE_ERRORS)
+USER_ERRORS = (
+    UserError,
+    LibraryError,
+    imaging.StepError,
+    generators.GeneratorError,
+    *_IMAGE_ERRORS,
+)

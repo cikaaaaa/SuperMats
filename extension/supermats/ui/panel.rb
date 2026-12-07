@@ -70,16 +70,21 @@ module SuperMats
         def controllers
           send_msg = method(:send_message)
           model = -> { Sketchup.active_model }
+          common = { model_provider: model, send_to_ui: send_msg, logger: App.logger, engine: App.engine }
+          work_dir = File.join(Core::Platform.cache_dir, 'work')
           {
             'process:' => ProcessingController.new(
-              model_provider: model, send_to_ui: send_msg, logger: App.logger, engine: App.engine,
-              settings: App.settings, cache_dir: Core::Platform.cache_dir,
-              on_change: -> { schedule_refresh }, dialogs: SketchUpDialogs
+              **common, settings: App.settings, cache_dir: Core::Platform.cache_dir,
+                        on_change: -> { schedule_refresh }, dialogs: SketchUpDialogs
             ),
             'library:' => LibraryController.new(
-              model_provider: model, send_to_ui: send_msg, logger: App.logger, engine: App.engine,
-              library_dir: Core::Platform.library_dir, work_dir: File.join(Core::Platform.cache_dir, 'work'),
-              dialogs: SketchUpDialogs, paint_tool: -> { Sketchup.send_action('selectPaintTool:') }
+              **common, library_dir: Core::Platform.library_dir, work_dir: work_dir, dialogs: SketchUpDialogs,
+                        paint_tool: -> { Sketchup.send_action('selectPaintTool:') }
+            ),
+            'generate:' => GeneratorController.new(
+              **common, settings: App.settings, cache_dir: Core::Platform.cache_dir,
+                        library_dir: Core::Platform.library_dir, work_dir: work_dir, dialogs: SketchUpDialogs,
+                        on_change: -> { schedule_refresh }
             )
           }
         end

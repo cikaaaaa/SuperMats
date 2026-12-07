@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.1 – More natural wood and marble (unreleased)
+
+- Wood planks: flat-sawn grain with arched growth rings, long fibres and colour streaks, thin joints in a dark wood tone (no more black gaps); rings fade instead of aliasing where they get dense.
+- Marble: veins from warped noise, so they meander, branch and fade like real stone, with soft haze around the main veins.
+
+## 0.8.0 – Live 3D PBR preview, map tips, new materials (unreleased)
+
+- New material…: create materials from settings with a live 3D preview: tiles, brick, wood planks, concrete, stone paving, terrazzo and marble (colours, sizes, joints, gloss, "New variation"). All are seamless and come with their own height and roughness, so the normal, roughness and AO maps follow the real shape (joints sit lower, polished stone is shiny). Also from your own picture (maps made from it) or a plain colour. Set the name, real width and texture size (1K/2K/4K), then add it to the model, save it to your library (with a category), or both.
+- Fixed: a library material without an id could be matched to an unrelated model material.
+
+- PBR maps: a live 3D preview (sphere, cube or flat panel) with studio lighting, drawn with three.js (MIT). Every slider and tick shows on it straight away; drag to turn it, and set how often the texture repeats. Falls back to the flat lit preview if the PC has no WebGL.
+- "Maps and where to use them": every map (colour, normal, roughness, AO, metallic, height) with a thumbnail, what it does and which slot it goes in, for SketchUp 2025+, V-Ray, Enscape, D5 Render or Twinmotion/Unreal (the choice is remembered).
+
 ## 0.7.0 – Seamless for the whole material, crop box, no repeats (unreleased)
 
 - Smart seamless (new default): evens out light and colour drifts across the whole texture first, so repeats no longer show light and dark patches, then joins opposite edges along the least visible path through the pattern (min-error cut) with a soft two-band blend. No straight joins, no ghosting. "Move join" sliders choose where the join falls; "Calm spots" tones down stand-out marks. The older organic and straight blends are still available.

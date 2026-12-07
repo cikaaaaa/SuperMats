@@ -127,13 +127,27 @@ def to_image(arr: np.ndarray) -> Image.Image:
     return Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8), "L")
 
 
-def generate(img: Image.Image, raw_params: dict | None, kinds=MAP_KINDS, job: Job = NO_JOB) -> dict:
-    """Returns {kind: PIL image} for the requested map kinds."""
+def generate(
+    img: Image.Image,
+    raw_params: dict | None,
+    kinds=MAP_KINDS,
+    job: Job = NO_JOB,
+    height: np.ndarray | None = None,
+    roughness: np.ndarray | None = None,
+) -> dict:
+    """Returns {kind: PIL image} for the requested map kinds.
+
+    height / roughness (0..1 arrays): known shape and shine, e.g. from a
+    material generator, used instead of being estimated from the colours.
+    """
     p = _params(raw_params)
     rgb = img.convert("RGB")
     maps: dict[str, Image.Image] = {}
     job.progress(0.05, "height")
-    height = height_map(rgb, p)
+    if height is None:
+        height = height_map(rgb, p)
+    elif p["invert_height"]:
+        height = 1.0 - height
     if "height" in kinds:
         maps["height"] = to_image(height)
     if "normal" in kinds:
@@ -144,7 +158,7 @@ def generate(img: Image.Image, raw_params: dict | None, kinds=MAP_KINDS, job: Jo
         maps["ao"] = ao_map(height, p)
     if "roughness" in kinds:
         job.progress(0.75, "roughness")
-        maps["roughness"] = roughness_map(rgb, p)
+        maps["roughness"] = roughness_map(rgb, p) if roughness is None else to_image(roughness)
     return maps
 
 

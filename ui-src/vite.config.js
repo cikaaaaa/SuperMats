@@ -22,6 +22,8 @@ export default defineConfig({
     target: 'chrome110', // SketchUp 2024+ ships a recent Chromium (CEF)
     modulePreload: false,
     sourcemap: false,
+    // three.js (3D PBR preview) makes the bundle ~600 KB; it loads from disk.
+    chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: { format: 'iife', inlineDynamicImports: true },
     },

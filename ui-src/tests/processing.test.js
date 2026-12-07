@@ -86,3 +86,16 @@ test('crop box moves within the image and keeps a minimum size', () => {
   assert.equal(100 - tiny.top - tiny.bottom, MIN_CROP_SIZE);
   assert.deepEqual(roundCrop({ left: 1.234, top: 0, right: 2.25, bottom: 0 }), { left: 1.2, top: 0, right: 2.3, bottom: 0 });
 });
+
+test('every map has a tip for every renderer', async () => {
+  const { MAP_TIPS, RENDERERS, mapTip } = await import('../src/processing.js');
+  for (const kind of Object.keys(MAP_TIPS)) {
+    for (const [renderer] of RENDERERS) {
+      const tip = mapTip(kind, renderer);
+      assert.ok(tip.title && tip.what && tip.where, `${kind}/${renderer}`);
+    }
+  }
+  assert.match(mapTip('normal', 'twinmotion').where, /DirectX/);
+  assert.equal(mapTip('roughness', 'unknown').where, MAP_TIPS.roughness.slots.sketchup);
+  assert.equal(mapTip('nope', 'vray'), null);
+});
