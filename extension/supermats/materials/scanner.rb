@@ -58,11 +58,22 @@ module SuperMats
         info
       end
 
-      # Signature used to find duplicate materials: same colour, opacity and
-      # texture (file name and pixel size).
+      # Signature used to find duplicate materials: same texture (file name
+      # and pixel size), colour and opacity. Colour-only materials are never
+      # suggested: two parts that share a colour (hair, watch strap) are
+      # usually meant to stay separate. Returns nil when not comparable.
       def self.signature(info)
         tex = info[:texture]
-        [info[:color], info[:alpha], tex && tex[:file]&.downcase, tex && tex[:px]]
+        return nil unless tex
+
+        [tex[:file].downcase, tex[:px], info[:color], info[:alpha]]
+      end
+
+      # Groups of names (2+ each) that look like duplicates.
+      def self.duplicate_groups(infos)
+        infos.group_by { |i| signature(i) }
+             .reject { |sig, group| sig.nil? || group.size < 2 }
+             .values.map { |g| g.map { |i| i[:name] } }
       end
 
       private

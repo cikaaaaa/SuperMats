@@ -20,8 +20,11 @@ namespace :engine do
   desc 'Build the engine executable with PyInstaller and copy it into the extension'
   task :build do
     Dir.chdir('engine') { sh PYTHON, '-m', 'PyInstaller', '--noconfirm', 'supermats-engine.spec' }
-    target = File.join('extension', 'supermats', 'bin', 'supermats-engine')
-    FileUtils.rm_rf(target)
+    # Versioned folder: a new install never has to overwrite the files of an
+    # engine that is still running from the previous version.
+    version = File.read(File.join('extension', 'supermats.rb'))[/VERSION\s*=\s*'([^']+)'/, 1]
+    Dir.glob(File.join('extension', 'supermats', 'bin', '{supermats-engine,engine-*}')).each { |d| FileUtils.rm_rf(d) }
+    target = File.join('extension', 'supermats', 'bin', "engine-#{version}")
     FileUtils.cp_r(File.join('engine', 'dist', 'supermats-engine'), target)
   end
 end

@@ -5,6 +5,7 @@ engine/dist/
 extension/supermats/html/*
 !extension/supermats/html/.gitkeep
 extension/supermats/bin/supermats-engine*
+extension/supermats/bin/engine-*/
 !extension/supermats/bin/README.md
 
 # Dependencies

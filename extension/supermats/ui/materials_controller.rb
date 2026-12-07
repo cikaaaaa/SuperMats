@@ -34,8 +34,7 @@ module SuperMats
         return @send.call('materials:data', { items: [], duplicates: [] }) unless model
 
         items = Materials::Scanner.new(model, thumbnails: @thumbnails).scan
-        duplicates = items.group_by { |i| Materials::Scanner.signature(i) }
-                          .values.select { |g| g.size > 1 }.map { |g| g.map { |i| i[:name] } }
+        duplicates = Materials::Scanner.duplicate_groups(items)
         @send.call('materials:data', { items: items, duplicates: duplicates,
                                        pbr_supported: Core::VersionInfo.supports?(:pbr_materials) })
       end

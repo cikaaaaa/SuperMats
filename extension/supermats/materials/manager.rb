@@ -57,8 +57,7 @@ module SuperMats
       # Groups of material names that look identical (same colour, opacity
       # and texture). Only groups with more than one member.
       def duplicate_groups
-        @scanner.scan.group_by { |info| Scanner.signature(info) }
-                .values.select { |g| g.size > 1 }.map { |g| g.map { |i| i[:name] } }
+        Scanner.duplicate_groups(@scanner.scan)
       end
 
       def purge_unused

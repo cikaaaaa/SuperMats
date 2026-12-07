@@ -27,7 +27,6 @@ class TestRouter < Minitest::Test
     @sent = []
     @router = SuperMats::UI::Router.new(settings: @settings, logger: @logger, engine: @engine,
                                         send_to_ui: ->(type, payload) { @sent << [type, payload] })
-    SuperMats.const_set(:VERSION, '0.1.0') unless SuperMats.const_defined?(:VERSION)
     @engine.reply = [{ 'engine_version' => SuperMats::VERSION, 'python' => '3.12' }, nil]
   end
 

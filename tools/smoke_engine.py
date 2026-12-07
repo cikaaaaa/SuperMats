@@ -11,6 +11,7 @@ Usage: python tools/smoke_engine.py [path/to/supermats-engine.exe]
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import socket
 import subprocess
@@ -19,11 +20,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT / "extension" / "supermats" / "bin" / "supermats-engine" / "supermats-engine.exe"
+def _default_exe() -> Path:
+    text = (ROOT / "extension" / "supermats.rb").read_text(encoding="utf-8")
+    version = re.search(r"VERSION\s*=\s*'([^']+)'", text).group(1)
+    return ROOT / "extension" / "supermats" / "bin" / f"engine-{version}" / "supermats-engine.exe"
 
 
 def main() -> int:
-    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
+    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else _default_exe()
     flags = subprocess.DETACHED_PROCESS if sys.platform == "win32" else 0
     token = secrets.token_hex(16)
     log_file = Path(tempfile.mkdtemp()) / "engine.log"

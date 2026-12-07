@@ -46,6 +46,11 @@ class TestMaterials < Minitest::Test
     assert_equal [%w[Brick Brick1]], @manager.duplicate_groups
   end
 
+  def test_colour_only_materials_are_never_suggested_as_duplicates
+    @model.materials.add('White 2').color = Fakes::Color.new(255, 255, 255)
+    assert_equal [%w[Brick Brick1]], @manager.duplicate_groups
+  end
+
   # ----- Manager -----
 
   def test_rename_is_one_operation
