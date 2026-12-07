@@ -12,9 +12,10 @@ a = Analysis(
     ['run_engine.py'],
     pathex=['.'],
     binaries=[],
-    # Local AI model (Real-ESRGAN, BSD-3-Clause; see models/README.md).
-    datas=[('models/*.onnx', 'models'), ('models/README.md', 'models')],
-    hiddenimports=['onnxruntime'],
+    # Local AI and text-reading models (see models/README.md for licences).
+    datas=[('models/*.onnx', 'models'), ('models/README.md', 'models'),
+           ('models/LICENSE-Apache-2.0.txt', 'models')],
+    hiddenimports=['onnxruntime', 'pypdfium2', 'pypdfium2_raw'],
     excludes=['tkinter', 'unittest', 'pydoc', 'test'],
     noarchive=False,
 )

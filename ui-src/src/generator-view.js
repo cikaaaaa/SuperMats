@@ -9,6 +9,9 @@ import { createViewer } from './viewer3d.js';
 // save it to the library.
 let current = null; // { state, sheet, viewer, req, timer, running, progress }
 let reqCounter = 0;
+let quiet = false; // true while another sheet creates many materials and reports itself
+
+export function setQuietCreates(value) { quiet = Boolean(value); }
 
 function field(f) {
   const p = current.state.params;
@@ -142,9 +145,11 @@ function create() {
   send('generate:create', generatorRequest(current.state));
 }
 
-export function openGenerator(kind = 'tiles') {
+// preset: values to start with, e.g. a supplier picture
+// ({ src, name, width_mm, category, tags, source, to_library }).
+export function openGenerator(kind = 'tiles', preset = {}) {
   const sheet = openSheet('New material', () => { current?.viewer?.dispose(); current = null; });
-  current = { state: defaultGeneratorState(kind), sheet, viewer: null, running: false };
+  current = { state: { ...defaultGeneratorState(kind), ...preset }, sheet, viewer: null, running: false };
   render();
   changed();
 }
@@ -170,7 +175,7 @@ export function initGenerator(toast, onLibraryChanged) {
     if (job) { job.querySelector('progress').value = p.fraction; job.querySelector('span').textContent = progressText(p.fraction, p.message); }
   });
   on('generate:job', ({ state, message, library }) => {
-    if (!current) { if (state === 'done') toast(message, 'ok'); return; }
+    if (!current) { if (state === 'done' && !quiet) toast(message, 'ok'); return; }
     current.running = state === 'running';
     if (state === 'done') {
       toast(message, 'ok');

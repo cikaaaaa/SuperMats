@@ -66,6 +66,8 @@ export function generatorRequest(s) {
   const req = { kind: s.kind, params, name: String(s.name || '').trim(), width_mm: Number(s.width_mm) || 0,
     size: Number(s.size) || 2048, to_model: Boolean(s.to_model), to_library: Boolean(s.to_library), category: s.category || '' };
   if (s.kind === 'image') req.src = s.src;
+  if (s.tags) req.tags = s.tags;
+  if (s.source) req.source = s.source;
   return req;
 }
 

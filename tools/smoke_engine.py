@@ -64,6 +64,16 @@ def main() -> int:
                 ai = msg.get("result") or msg
                 break
         print("local AI:", json.dumps(ai))
+        # Supplier import: bundled pdfium renders a PDF and the text reader reads labels.
+        writer.write('{"jsonrpc":"2.0","id":4,"method":"supplier.test","params":{}}\n')
+        writer.flush()
+        supplier = {}
+        while True:
+            msg = json.loads(reader.readline())
+            if msg.get("id") == 4:
+                supplier = msg.get("result") or msg
+                break
+        print("supplier import:", json.dumps(supplier))
         writer.write('{"jsonrpc":"2.0","id":3,"method":"shutdown"}\n')
         writer.flush()
         code = proc.wait(timeout=30)
@@ -72,7 +82,8 @@ def main() -> int:
         ai_ok = ai.get("ok") is True
         if not ai_ok:
             print("WARNING: Local AI did not run:", ai.get("reason"))
-        ok = hello.get("token") == token and pong and code == 0 and ai_ok
+        supplier_ok = supplier.get("ok") is True
+        ok = hello.get("token") == token and pong and code == 0 and ai_ok and supplier_ok
     except Exception as exc:  # noqa: BLE001
         print("error:", repr(exc))
     finally:

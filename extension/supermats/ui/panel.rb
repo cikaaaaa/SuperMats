@@ -85,8 +85,14 @@ module SuperMats
               **common, settings: App.settings, cache_dir: Core::Platform.cache_dir,
                         library_dir: Core::Platform.library_dir, work_dir: work_dir, dialogs: SketchUpDialogs,
                         on_change: -> { schedule_refresh }
-            )
+            ),
+            'supplier:' => supplier_controller(common)
           }
+        end
+
+        def supplier_controller(common)
+          SupplierController.new(**common, settings: App.settings, cache_dir: Core::Platform.cache_dir,
+                                           dialogs: SketchUpDialogs)
         end
 
         def create_dialog

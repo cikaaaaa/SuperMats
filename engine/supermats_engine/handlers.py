@@ -15,6 +15,7 @@ from .jobs import NO_JOB, Job
 from .library import Library, LibraryError
 from .ops import generators, imaging, pbr
 from .providers import registry
+from .supplier import SupplierError
 
 try:  # Pillow errors for unreadable or oversized images
     from PIL import Image as _Image
@@ -49,6 +50,7 @@ def capabilities(_params: dict) -> dict:
         "pbr_maps": list(pbr.MAP_KINDS),
         "providers": registry.available(),
         "local_ai": local_ai.status(),
+        "supplier": True,
     }
 
 
@@ -351,6 +353,170 @@ def ai_compare(params: dict, job: Job = NO_JOB) -> dict:
     }
 
 
+# ------------------------------------------------------------------ supplier
+
+SUPPLIER_PREVIEW_PX = 360
+PAGE_PREVIEW_PX = 1400
+SMALL_SWATCH_PX = 1024  # smaller pictures are offered Local AI 4x
+
+
+def _out_dir(params: dict) -> str:
+    out_dir = params.get("out_dir")
+    if not out_dir:
+        raise UserError("No output folder given")
+    os.makedirs(out_dir, exist_ok=True)
+    return out_dir
+
+
+def _thumb_url(img, size: int) -> str:
+    img = img.copy()
+    img.thumbnail((size, size))
+    return imaging.data_url(img)
+
+
+def supplier_web(params: dict, job: Job = NO_JOB) -> dict:
+    """A supplier page: its products (list page) or its pictures and details."""
+    from .supplier import web  # noqa: PLC0415
+
+    page = web.read_page(str(params.get("url") or ""), _out_dir(params), job)
+    if page["kind"] == "list":
+        thumbs = web.thumbnails([p["thumb"] for p in page["products"]], page["url"], job=job)
+        for product, thumb in zip(page["products"], thumbs, strict=True):
+            product["preview"] = imaging.data_url(thumb) if thumb else None
+        return page
+    for pic in page["pictures"]:
+        pic["preview"] = _thumb_url(imaging.open_image(pic["path"]), SUPPLIER_PREVIEW_PX)
+    return page
+
+
+def supplier_web_many(params: dict, job: Job = NO_JOB) -> dict:
+    """The product pages picked on a list page, with each one's best picture."""
+    from .supplier import web  # noqa: PLC0415
+
+    links = [str(u) for u in (params.get("links") or [])][:60]
+    if not links:
+        raise UserError("Tick at least one product")
+    pages = web.read_products(links, _out_dir(params), job)
+    for page in pages:
+        for pic in page.get("pictures", [])[1:]:  # only the best one is kept
+            _remove(pic["path"])
+        if page.get("pictures"):
+            best = page["pictures"][0]
+            best["preview"] = _thumb_url(imaging.open_image(best["path"]), SUPPLIER_PREVIEW_PX)
+            page["pictures"] = [best]
+    return {"products": pages}
+
+
+def _remove(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def supplier_pdf(params: dict, job: Job = NO_JOB) -> dict:
+    """Page count and a small picture of each page of a PDF catalogue."""
+    from .supplier import pdf  # noqa: PLC0415
+
+    src = _source(params)
+    thumbs = pdf.thumbnails(src, job)
+    return {"pages": len(thumbs), "thumbs": [imaging.data_url(t) for t in thumbs]}
+
+
+def supplier_scan(params: dict, job: Job = NO_JOB) -> dict:
+    """Swatches on one PDF page or on a picture (screenshot, scan, photo).
+
+    A PDF page is saved as a picture in out_dir ("page_src"), which the
+    extension then passes to supplier.extract.
+    """
+    from .supplier import catalog, pdf  # noqa: PLC0415
+
+    src = _source(params)
+    job.progress(0.1, "reading the page")
+    if src.lower().endswith(".pdf"):
+        page = pdf.render_page(src, int(params.get("page", 0)))
+        image, text = page.image, page.text
+        page_src = os.path.join(_out_dir(params), f"page-{uuid.uuid4().hex[:8]}.png")
+        image.save(page_src, "PNG", compress_level=1)
+    else:
+        image, text, page_src = imaging.open_image(src).convert("RGB"), None, src
+    job.progress(0.4, "finding swatches")
+    found = catalog.scan(image, text)
+    preview = image.copy()
+    preview.thumbnail((PAGE_PREVIEW_PX, PAGE_PREVIEW_PX))
+    return {
+        **found,
+        "page_src": page_src,
+        "preview": imaging.data_url(preview),
+        "preview_scale": preview.width / image.width,
+    }
+
+
+def supplier_extract(params: dict, job: Job = NO_JOB) -> dict:
+    """Cuts one swatch out (optionally straightened), enlarges small ones with
+    Local AI if asked, and writes it as a PNG for the new material."""
+    from .supplier import catalog  # noqa: PLC0415
+
+    src = _source(params)
+    image = imaging.open_image(src).convert("RGB")
+    try:
+        picture = catalog.crop(
+            image, params.get("box") or [0, 0, image.width, image.height], params.get("corners")
+        )
+    except ValueError as exc:
+        raise UserError(str(exc)) from exc
+    ctx = imaging.Context(max_px=_max_px(params), job=job, logical_size=picture.size)
+    enlarge = str(params.get("enlarge") or "none")
+    if enlarge in ("ai", "basic") and max(picture.size) < SMALL_SWATCH_PX:
+        quality = "auto" if enlarge == "ai" else "basic"
+        picture = imaging.upscale(
+            picture, {"factor": 4, "quality": quality, "tileable": False}, ctx
+        )
+    path = os.path.join(_out_dir(params), f"swatch-{uuid.uuid4().hex[:8]}.png")
+    job.progress(0.95, "saving")
+    picture.save(path, "PNG")
+    return {
+        "path": path,
+        "width": picture.width,
+        "height": picture.height,
+        "preview": _thumb_url(picture, SUPPLIER_PREVIEW_PX),
+        "ai": ctx.ai_used or None,
+        "notes": ctx.notes,
+    }
+
+
+def supplier_test(_params: dict, job: Job = NO_JOB) -> dict:
+    """Self-check for the packaged engine: a made-up catalogue page saved as
+    a PDF, rendered with pdfium and scanned, with its labels read."""
+    import tempfile  # noqa: PLC0415
+
+    from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
+
+    from .supplier import catalog, ocr, pdf  # noqa: PLC0415
+
+    page = Image.new("RGB", (600, 400), (16, 19, 24))
+    draw = ImageDraw.Draw(page)
+    font = ImageFont.load_default(size=14)
+    for i in range(3):
+        page.paste((60 + 60 * i, 120, 80), (40 + 180 * i, 60, 190 + 180 * i, 200))
+        draw.text((40 + 180 * i, 208), f"AB-12{i}{i}", fill=(220, 220, 220), font=font)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "test.pdf")
+        page.save(path, "PDF", resolution=72)
+        job.progress(0.3, "PDF")
+        image = pdf.render_page(path, 0).image
+    found = catalog.scan(image)
+    codes = [s["code"] for s in found["swatches"]]
+    read = sum(1 for i, c in enumerate(codes) if c and c.endswith(f"12{i}{i}"))
+    return {
+        "ok": len(codes) == 3 and read >= 2,
+        "swatches": len(codes),
+        "codes": codes,
+        "ocr": ocr.available(),
+        "note": found["note"],
+    }
+
+
 METHODS = {
     "ping": ping,
     "capabilities": capabilities,
@@ -369,6 +535,12 @@ METHODS = {
     "library.update": library_update,
     "library.delete": library_delete,
     "library.import_folder": library_import_folder,
+    "supplier.web": supplier_web,
+    "supplier.web_many": supplier_web_many,
+    "supplier.pdf": supplier_pdf,
+    "supplier.scan": supplier_scan,
+    "supplier.extract": supplier_extract,
+    "supplier.test": supplier_test,
 }
 
 # Methods that run on a worker thread with progress and cancel; they take
@@ -380,6 +552,12 @@ JOB_METHODS = {
     "ai.test",
     "ai.compare",
     "generate.create",
+    "supplier.web",
+    "supplier.web_many",
+    "supplier.pdf",
+    "supplier.scan",
+    "supplier.extract",
+    "supplier.test",
 }
 
 # Errors whose message is meant for the user (no stack trace in the log).
@@ -388,5 +566,6 @@ USER_ERRORS = (
     LibraryError,
     imaging.StepError,
     generators.GeneratorError,
+    SupplierError,
     *_IMAGE_ERRORS,
 )

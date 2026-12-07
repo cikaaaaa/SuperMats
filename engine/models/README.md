@@ -42,3 +42,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ONNX Runtime (and its DirectML build) is MIT licensed.
+
+## ppocr-v3-det.onnx and ppocr-v3-rec.onnx
+
+- Models: PP-OCRv3 text detection and text recognition ("ch_PP-OCRv3_det_infer" and
+  "ch_PP-OCRv3_rec_infer") from PaddleOCR, https://github.com/PaddlePaddle/PaddleOCR,
+  in the ONNX form published with RapidOCR (rapidocr-onnxruntime 1.2.3,
+  https://github.com/RapidAI/RapidOCR). The recogniser's character list is stored in the
+  model's metadata. Used to read the code and name printed under catalogue swatches.
+- SHA-256 `ppocr-v3-det.onnx`: `3439588c030faea393a54515f51e983d8e155b19a2e8aba7891934c1cf0de526`
+- SHA-256 `ppocr-v3-rec.onnx`: `897a3ededb38fee0dae2c1ccee38241f37df202c9509e3abca02e9217c5ee615`
+- Licence: Apache License 2.0 (allows commercial use and redistribution). Copyright (c) 2020
+  PaddlePaddle Authors. The full licence text is in `LICENSE-Apache-2.0.txt`. The model files are
+  unmodified.
