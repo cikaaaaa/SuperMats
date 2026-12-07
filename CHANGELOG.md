@@ -7,6 +7,9 @@
 - Background jobs: processing, PBR generation and folder import run on engine worker threads, with a progress bar and Cancel in the panel; the engine keeps answering previews meanwhile.
 - 8K-safe processing: seamless works one channel at a time (about a quarter of the memory).
 - Better seamless: "Organic" edges follow an irregular border, which hides the join much better than a straight blend; 3×3 tiling preview to check for seams.
+- Faster start: the image engine starts in the background a few seconds after SketchUp loads (setting engine.start_with_sketchup), and the panel asks for its status before building the material list.
+- Restart never freezes SketchUp (the old engine is shut down and, if needed, ended a few seconds later), is logged, shows "Restarting…", and ends requests to the old engine so they cannot overwrite the new status.
+- Engine folders of older versions are removed at startup.
 - Randomize across faces: select faces painted with a material (a floor, a wall); each face gets the original or one of 2–6 new versions at random, in one undo step.
 
 ## 0.4.2 – M3 basic processing and material library (unreleased)

@@ -71,8 +71,8 @@ module SuperMats
                      pbr: Core::VersionInfo.supports?(:pbr_materials)
                    })
         send_settings
+        check_engine # first: the engine starts while the list is built
         @materials&.do_list
-        check_engine
       end
 
       def send_settings
@@ -117,6 +117,8 @@ module SuperMats
       end
 
       def restart_engine
+        @logger.info('Engine restart requested from the panel')
+        @send.call('engine:status', { state: 'starting', message: 'Restarting…' })
         @engine.stop
         @engine.reset_restarts
         check_engine

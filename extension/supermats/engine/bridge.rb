@@ -103,18 +103,36 @@ module SuperMats
         send_line(JSON.generate(jsonrpc: '2.0', id: nil, method: 'job.cancel', params: { id: id }))
       end
 
-      def stop
+      # Starts the engine in the background (if it is not running) and
+      # checks it answers, so it is ready before the panel needs it.
+      def prestart
+        request('ping', {}, timeout: 60) do |result, error|
+          if error
+            @logger.warn("Engine prestart: #{error}")
+          else
+            @logger.info("Engine #{result['engine_version']} ready")
+          end
+        end
+      rescue EngineError => e
+        @logger.warn("Engine prestart: #{e.message}")
+      end
+
+      # Stops the engine. wait: true (SketchUp quitting) waits up to 3 s for
+      # it to exit; otherwise SketchUp never waits: the old process is told
+      # to shut down and killed a few seconds later if it is still there.
+      def stop(wait: false)
         stop_timer
         if running?
-          begin
-            send_line(JSON.generate(jsonrpc: '2.0', id: nil, method: 'shutdown', params: {}))
-            @wait_thread.join(3) || Process.kill('KILL', @pid)
-          rescue StandardError => e
-            @logger.warn("Engine stop: #{e.message}")
-          end
+          @logger.info('Stopping engine')
+          send_line(JSON.generate(jsonrpc: '2.0', id: nil, method: 'shutdown', params: {})) if connected?
+          wait ? (@wait_thread.join(3) || kill(@pid)) : kill_later(@pid, @wait_thread)
         end
         close_connection
         @wait_thread = nil
+        @start_deadline = nil
+        # Requests to the old engine will never be answered; end them now so
+        # a late "timed out" cannot overwrite the new engine's status.
+        fail_all('Image engine was restarted')
       end
 
       # Command used to launch the engine, in order of preference:
@@ -133,6 +151,20 @@ module SuperMats
       end
 
       private
+
+      def kill(pid)
+        Process.kill('KILL', pid)
+      rescue SystemCallError
+        nil # already gone
+      end
+
+      def kill_later(pid, wait_thread)
+        if defined?(::UI) && ::UI.respond_to?(:start_timer)
+          ::UI.start_timer(3, false) { kill(pid) if wait_thread.alive? }
+        else
+          kill(pid) unless wait_thread.join(3)
+        end
+      end
 
       def ensure_started
         return if running?

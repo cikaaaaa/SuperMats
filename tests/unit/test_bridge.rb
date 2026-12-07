@@ -52,6 +52,28 @@ class TestBridge < Minitest::Test
     assert_equal true, @bridge.request_sync('ping')['pong']
   end
 
+  def test_restart_ends_old_requests_and_starts_new_engine
+    @bridge.request_sync('ping')
+    old_pid = @bridge.instance_variable_get(:@pid)
+    pending_error = nil
+    @bridge.request('ping', {}) { |_res, err| pending_error = err }
+    @bridge.stop
+    assert_equal 'Image engine was restarted', pending_error
+    assert_equal true, @bridge.request_sync('ping')['pong']
+    refute_equal old_pid, @bridge.instance_variable_get(:@pid)
+  end
+
+  def test_progress_notifications_reach_the_caller
+    events = []
+    outcome = nil
+    @bridge.request('library.import_folder', { root: File.join(@dir, 'lib'), folder: @dir },
+                    on_progress: ->(f, m) { events << [f, m] }) { |res, err| outcome = [res, err] }
+    deadline = Time.now + 20
+    @bridge.poll while outcome.nil? && Time.now < deadline
+    assert_nil outcome[1]
+    assert_equal 0, outcome[0]['added']
+  end
+
   def test_missing_engine_raises_clear_error
     settings = SuperMats::Core::Settings.new(File.join(@dir, 'x.json'))
     old = ENV.delete('SUPERMATS_ENGINE_CMD')

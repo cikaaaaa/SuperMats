@@ -30,7 +30,7 @@ module SuperMats
       def onActivateModel(model) = Observers.attach(model)
       # Stop the engine so no process keeps the extension's files locked
       # (that would block reinstalling or updating SuperMats).
-      def onQuit = App.engine&.stop
+      def onQuit = App.engine&.stop(wait: true)
     end
 
     module Observers
