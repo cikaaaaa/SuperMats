@@ -20,8 +20,9 @@ namespace :engine do
   desc 'Build the engine executable with PyInstaller and copy it into the extension'
   task :build do
     Dir.chdir('engine') { sh PYTHON, '-m', 'PyInstaller', '--noconfirm', 'supermats-engine.spec' }
-    exe = Gem.win_platform? ? 'supermats-engine.exe' : 'supermats-engine'
-    FileUtils.cp(File.join('engine', 'dist', exe), File.join('extension', 'supermats', 'bin', exe))
+    target = File.join('extension', 'supermats', 'bin', 'supermats-engine')
+    FileUtils.rm_rf(target)
+    FileUtils.cp_r(File.join('engine', 'dist', 'supermats-engine'), target)
   end
 end
 

@@ -1,1 +1,1 @@
-The bundled image engine executable is placed here by `rake engine:build`.
+The bundled image engine (folder supermats-engine/ with supermats-engine.exe) is placed here by `rake engine:build`.

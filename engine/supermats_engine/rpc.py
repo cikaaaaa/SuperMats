@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import sys
 import traceback
 from collections.abc import Callable
@@ -95,16 +96,39 @@ def _error(req_id: Any, code: int, message: str, data: Any = None) -> dict:
     return {"jsonrpc": "2.0", "id": req_id, "error": err}
 
 
+def _std_stream(fd: int, mode: str):
+    """Binary stream for stdin (0), stdout (1) or stderr (2).
+
+    The packaged engine is a windowed build so no console window flashes when
+    SketchUp starts it. In a windowed process Python may set sys.stdin/stdout
+    to None even though the parent passed pipes, so on Windows fall back to the
+    pipe handles from GetStdHandle.
+    """
+    stream = (sys.stdin, sys.stdout, sys.stderr)[fd]
+    if stream is not None:
+        return stream.buffer
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+
+        std_ids = (-10, -11, -12)  # STD_INPUT/OUTPUT/ERROR_HANDLE
+        handle = ctypes.windll.kernel32.GetStdHandle(std_ids[fd])
+        if handle in (0, -1, None):
+            raise OSError(f"No standard handle {fd}; the engine must be started by SuperMats")
+        flags = os.O_RDONLY if "r" in mode else os.O_WRONLY
+        fd = msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
+    return open(fd, mode, closefd=False)
+
+
 def main() -> int:
-    logging.basicConfig(stream=sys.stderr or open(2, "w", closefd=False), level=logging.INFO,
+    try:
+        err = io.TextIOWrapper(_std_stream(2, "wb"), encoding="utf-8", line_buffering=True)
+    except OSError:
+        err = io.StringIO()  # no stderr: logs are dropped, protocol still works
+    logging.basicConfig(stream=err, level=logging.INFO,
                         format="%(levelname)s %(name)s: %(message)s")
     # Force UTF-8 and '\n' line endings on every platform (Windows included).
-    # The packaged engine is a windowed build (no console flash on Windows);
-    # there sys.stdin/stdout can be None even though the parent passed pipes,
-    # so fall back to the raw handles 0 and 1.
-    in_raw = sys.stdin.buffer if sys.stdin is not None else open(0, "rb", closefd=False)
-    out_raw = sys.stdout.buffer if sys.stdout is not None else open(1, "wb", closefd=False)
-    stdin = io.TextIOWrapper(in_raw, encoding="utf-8", newline="\n")
-    stdout = io.TextIOWrapper(out_raw, encoding="utf-8", newline="\n")
+    stdin = io.TextIOWrapper(_std_stream(0, "rb"), encoding="utf-8", newline="\n")
+    stdout = io.TextIOWrapper(_std_stream(1, "wb"), encoding="utf-8", newline="\n")
     log.info("engine started")
     return Server(stdin, stdout).serve()

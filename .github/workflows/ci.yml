@@ -43,12 +43,8 @@ jobs:
       - name: Build engine executable
         run: rake engine:build
 
-      - name: Smoke-test the built engine
-        shell: pwsh
-        run: |
-          $out = '{"jsonrpc":"2.0","id":1,"method":"ping"}' | ./extension/supermats/bin/supermats-engine.exe
-          Write-Output $out
-          if ($out -notmatch '"pong": true') { exit 1 }
+      - name: Smoke-test the built engine (started like SketchUp starts it)
+        run: python tools/smoke_engine.py
 
       - name: Package .rbz
         run: python tools/package.py
