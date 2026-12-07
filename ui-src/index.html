@@ -38,6 +38,11 @@
             <button type="button" class="sm-button" id="mat-refresh" title="Refresh list">↻</button>
           </div>
           <p id="mat-summary" class="sm-muted sm-small"></p>
+          <div id="mat-picked" class="sm-picked" hidden>
+            <span id="mat-picked-text"></span>
+            <button type="button" class="sm-button sm-button--small" id="mat-picked-only" aria-pressed="false">Show only these</button>
+            <button type="button" class="sm-link" id="mat-picked-clear" title="Stop highlighting">✕</button>
+          </div>
           <div id="mat-duplicates" class="sm-banner" hidden></div>
           <div id="mat-bulk" class="sm-bulk" hidden>
             <span id="mat-bulk-count"></span>
@@ -46,6 +51,7 @@
             </label>
             <button type="button" class="sm-button" id="mat-merge">Merge</button>
             <button type="button" class="sm-button" id="mat-export">Export textures…</button>
+            <button type="button" class="sm-button" id="mat-save-lib">Save to library…</button>
             <button type="button" class="sm-link" id="mat-clear">Clear</button>
           </div>
           <ul id="mat-list" class="sm-list" aria-label="Materials in model"></ul>
@@ -53,11 +59,29 @@
         </section>
 
         <section id="tab-library" class="sm-page" role="tabpanel" hidden>
-          <div class="sm-empty">
-            <h2>Library</h2>
-            <p>Save materials and reuse them in any model.</p>
-            <p class="sm-muted">Coming with basic processing (M3).</p>
+          <div class="sm-toolbar">
+            <input id="lib-search" type="search" placeholder="Search name, category or tags" aria-label="Search library" />
+            <button type="button" class="sm-button sm-star" id="lib-fav" title="Favourites only" aria-pressed="false">★</button>
           </div>
+          <div class="sm-toolbar sm-toolbar--actions">
+            <select id="lib-category" aria-label="Category"></select>
+            <select id="lib-sort" aria-label="Sort">
+              <option value="name">Name</option>
+              <option value="newest">Newest</option>
+              <option value="category">Category</option>
+            </select>
+            <button type="button" class="sm-button" id="lib-import">Import folder…</button>
+            <button type="button" class="sm-button" id="lib-refresh" title="Refresh library">↻</button>
+          </div>
+          <datalist id="lib-categories"></datalist>
+          <p id="lib-count" class="sm-muted sm-small"></p>
+          <ul id="lib-grid" class="sm-grid" aria-label="Library materials"></ul>
+          <div id="lib-empty" class="sm-empty" hidden>
+            <h2>Your library is empty</h2>
+            <p>Open a material on the Materials tab and choose <strong>Save to library</strong>,
+              or import a folder of textures.</p>
+          </div>
+          <p id="lib-nomatch" class="sm-empty sm-muted" hidden>No library materials match.</p>
         </section>
 
         <section id="tab-settings" class="sm-page" role="tabpanel" hidden>

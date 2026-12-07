@@ -17,6 +17,7 @@ import json
 import logging
 import socket
 import sys
+import time
 import traceback
 from collections.abc import Callable
 from typing import Any, TextIO
@@ -73,10 +74,17 @@ class Server:
         params = msg.get("params") or {}
         if not isinstance(params, dict):
             return _error(req_id, INVALID_PARAMS, "params must be an object")
+        started = time.monotonic()
         try:
             result = method(params)
+            log.info("%s done in %.2fs", msg["method"], time.monotonic() - started)
         except RpcError as exc:
             return _error(req_id, exc.code, exc.message, exc.data)
+        except handlers.USER_ERRORS as exc:
+            log.info("Method %s refused: %s", msg["method"], exc)
+            return _error(req_id, INVALID_PARAMS, str(exc))
+        except FileNotFoundError as exc:
+            return _error(req_id, INVALID_PARAMS, f"File not found: {exc.filename}")
         except Exception as exc:  # noqa: BLE001 - report every failure to the caller
             log.error("Method %s failed:\n%s", msg["method"], traceback.format_exc())
             return _error(req_id, INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")

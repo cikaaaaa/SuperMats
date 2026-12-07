@@ -34,3 +34,14 @@ Metrics/ClassLength:
 
 Metrics/AbcSize:
   Max: 25
+
+# Constructors take dependencies as keyword arguments, which stay readable.
+Metrics/ParameterLists:
+  CountKeywordArgs: false
+
+# `&&`/`respond_to?` guards for optional SketchUp APIs (PBR) count as branches.
+Metrics/CyclomaticComplexity:
+  Max: 9
+
+Metrics/PerceivedComplexity:
+  Max: 10

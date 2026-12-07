@@ -1,19 +1,10 @@
 import { on, send } from './bridge.js';
-import { duplicateText, filterAndSort, summary, textureText, usageText } from './materials.js';
+import { $, el } from './dom.js';
+import { openSaveSheet } from './library-view.js';
+import { isBusy, openProcessing } from './process-view.js';
+import { duplicateText, filterAndSort, pickedText, summary, textureText, usageText, withPicked } from './materials.js';
 
-const $ = (sel) => document.querySelector(sel);
-const state = { items: [], duplicates: [], query: '', sort: 'name', checked: new Set(), open: null };
-
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  Object.entries(attrs).forEach(([k, v]) => {
-    if (k === 'class') node.className = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? '' : v);
-  });
-  children.flat().forEach((c) => node.append(c instanceof Node ? c : document.createTextNode(String(c))));
-  return node;
-}
+const state = { items: [], duplicates: [], query: '', sort: 'name', checked: new Set(), open: null, picked: [], pickedSource: 'selection', pickedOnly: false };
 
 function swatch(item) {
   if (item.thumb) return el('img', { class: 'sm-thumb', src: item.thumb, alt: '' });
@@ -34,18 +25,27 @@ function details(item) {
       el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:select', { name: item.name }) }, 'Select in model'),
       el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:replace', { name: item.name }) }, item.texture ? 'Replace texture…' : 'Add texture…'),
       el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:duplicate', { name: item.name }) }, 'Duplicate'),
-      item.texture ? el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:export', { names: [item.name] }) }, 'Export…') : ''));
+      item.texture ? el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:export', { names: [item.name] }) }, 'Export…') : '',
+      el('button', { type: 'button', class: 'sm-button', onclick: () => openSaveSheet([item.name]) }, 'Save to library…')),
+    item.texture
+      ? el('div', { class: 'sm-row sm-row--wrap' },
+        el('button', { type: 'button', class: 'sm-button sm-button--primary', disabled: isBusy(item.name), onclick: () => openProcessing(item.name) }, 'Process texture…'),
+        item.revertable ? el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => send('process:revert', { name: item.name }) }, 'Revert to original') : '')
+      : el('p', { class: 'sm-small sm-muted' }, 'This is a colour-only material. Add a texture to resize, upscale, adjust or make it seamless.'));
 }
 
 function row(item) {
   const checked = state.checked.has(item.name);
   const open = state.open === item.name;
-  return el('li', { class: `sm-item${open ? ' is-open' : ''}${item.uses === 0 ? ' is-unused' : ''}` },
+  const picked = state.picked.includes(item.name);
+  return el('li', { class: `sm-item${open ? ' is-open' : ''}${item.uses === 0 ? ' is-unused' : ''}${picked ? ' is-picked' : ''}`, 'data-name': item.name },
     el('div', { class: 'sm-item-head' },
       el('input', { type: 'checkbox', checked, 'aria-label': `Select ${item.name}`, onchange: (e) => toggleCheck(item.name, e.target.checked) }),
       swatch(item),
       el('button', { type: 'button', class: 'sm-item-main', 'aria-expanded': String(open), onclick: () => { state.open = open ? null : item.name; render(); } },
-        el('span', { class: 'sm-item-name' }, item.name, item.pbr ? el('span', { class: 'sm-badge' }, 'PBR') : ''),
+        el('span', { class: 'sm-item-name' }, item.name, item.pbr ? el('span', { class: 'sm-badge' }, 'PBR') : '',
+          item.revertable ? el('span', { class: 'sm-badge sm-badge--muted', title: 'Processed by SuperMats; the original is kept' }, 'Edited') : '',
+          isBusy(item.name) ? el('span', { class: 'sm-badge sm-badge--busy' }, 'Processing…') : ''),
         el('span', { class: 'sm-small sm-muted' }, `${usageText(item.uses)} · ${textureText(item.texture)}`))),
     open ? details(item) : '');
 }
@@ -74,13 +74,42 @@ function renderDuplicates() {
       el('button', { type: 'button', class: 'sm-button sm-button--small', onclick: () => send('materials:merge', { sources: group.slice(1), target: group[0] }) }, `Merge into ${group[0]}`))));
 }
 
+export function renderMaterials() {
+  render();
+}
+
 function render() {
-  const items = filterAndSort(state.items, state.query, state.sort);
+  const items = withPicked(filterAndSort(state.items, state.query, state.sort), state.picked, state.pickedOnly);
   $('#mat-list').replaceChildren(...items.map(row));
   $('#mat-empty').hidden = items.length > 0;
   $('#mat-summary').textContent = summary(state.items);
   renderDuplicates();
   renderBulk();
+  renderPicked();
+}
+
+function renderPicked() {
+  const bar = $('#mat-picked');
+  bar.hidden = state.picked.length === 0;
+  $('#mat-picked-text').textContent = pickedText(state.picked.length, state.pickedSource);
+  const only = $('#mat-picked-only');
+  only.hidden = state.picked.length < 2 && !state.pickedOnly;
+  only.textContent = state.pickedOnly ? 'Show all' : 'Show only these';
+  only.setAttribute('aria-pressed', String(state.pickedOnly));
+}
+
+// Highlight what the user selected in SketchUp; open it when it's one.
+function setPicked(names, source) {
+  const known = new Set(state.items.map((i) => i.name));
+  state.picked = names.filter((n) => known.has(n));
+  state.pickedSource = source;
+  if (!state.picked.length) state.pickedOnly = false;
+  if (state.picked.length === 1) state.open = state.picked[0];
+  render();
+  if (state.picked.length) {
+    const first = [...document.querySelectorAll('#mat-list .sm-item')].find((li) => li.dataset.name === state.picked[0]);
+    first?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
 }
 
 export function initMaterials(toast) {
@@ -93,6 +122,9 @@ export function initMaterials(toast) {
     render();
   });
   on('materials:done', ({ message }) => toast(message, 'ok'));
+  on('materials:picked', ({ names, source }) => setPicked(names, source));
+  $('#mat-picked-only').addEventListener('click', () => { state.pickedOnly = !state.pickedOnly; render(); });
+  $('#mat-picked-clear').addEventListener('click', () => { state.picked = []; state.pickedOnly = false; render(); });
 
   $('#mat-search').addEventListener('input', (e) => { state.query = e.target.value; render(); });
   $('#mat-sort').addEventListener('change', (e) => { state.sort = e.target.value; render(); });
@@ -101,6 +133,7 @@ export function initMaterials(toast) {
   $('#mat-refresh').addEventListener('click', () => send('materials:list'));
   $('#mat-clear').addEventListener('click', () => { state.checked.clear(); render(); });
   $('#mat-export').addEventListener('click', () => send('materials:export', { names: [...state.checked] }));
+  $('#mat-save-lib').addEventListener('click', () => openSaveSheet([...state.checked]));
   $('#mat-merge').addEventListener('click', () => {
     const target = $('#mat-merge-target').value;
     const sources = [...state.checked].filter((n) => n !== target);

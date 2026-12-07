@@ -1,9 +1,11 @@
 import './styles.css';
 import { on, send, callRuby } from './bridge.js';
 import { coerceValue, engineText, optionLabel, resolveTheme } from './state.js';
-import { initMaterials } from './materials-view.js';
+import { initMaterials, renderMaterials } from './materials-view.js';
+import { initProcessing, setMaxPx } from './process-view.js';
+import { initLibrary, refreshLibrary } from './library-view.js';
+import { $ } from './dom.js';
 
-const $ = (sel) => document.querySelector(sel);
 let settingOptions = {};
 
 // ----- Tabs -----
@@ -63,12 +65,14 @@ on('settings:data', ({ values, options }) => {
       field.value = String(value);
     }
     if (key === 'ui.theme') { currentTheme = value; applyTheme(); }
+    if (key === 'processing.max_texture_px') setMaxPx(value);
   });
 });
 
 on('settings:saved', ({ key, value }) => {
   $('#settings-status').textContent = 'Saved.';
   if (key === 'ui.theme') { currentTheme = value; applyTheme(); }
+  if (key === 'processing.max_texture_px') setMaxPx(value);
 });
 
 on('app:error', ({ message }) => toast(message));
@@ -86,5 +90,8 @@ $('#engine-restart').addEventListener('click', () => send('engine:restart'));
 $('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
 
 initMaterials(toast);
+initProcessing(toast, renderMaterials);
+initLibrary(toast);
 applyTheme();
 send('app:ready');
+refreshLibrary();

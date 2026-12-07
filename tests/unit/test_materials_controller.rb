@@ -74,4 +74,20 @@ class TestMaterialsController < Minitest::Test
     @controller.handle('materials:export', { 'names' => %w[Brick Glass] })
     assert_match(/Exported 1 of 2/, last('materials:done')[:message])
   end
+
+  def test_selection_sends_materials_of_selected_entities
+    wood = Fakes::Material.new('Wood')
+    glass = @model.materials['Glass']
+    inner = Fakes::Definition.new([Fakes::Face.new(wood), Fakes::Face.new(glass, wood)])
+    @model.selection.add(Fakes::Face.new(@brick))
+    @model.selection.add(Fakes::Instance.new(inner))
+    @model.selection.add(Fakes::Instance.new(inner)) # same definition twice
+    @controller.do_selection
+    assert_equal({ names: %w[Brick Wood Glass], source: 'selection' }, last('materials:picked'))
+  end
+
+  def test_picked_current_material
+    @controller.do_selection(@brick)
+    assert_equal({ names: ['Brick'], source: 'current' }, last('materials:picked'))
+  end
 end

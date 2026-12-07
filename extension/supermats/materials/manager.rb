@@ -118,6 +118,18 @@ module SuperMats
         raise e.is_a?(OperationError) ? e : OperationError.new("#{title} failed: #{e.message}")
       end
 
+      # Copies colour, opacity and texture (with its real-world size).
+      def copy_properties(source, copy)
+        copy.color = source.color
+        copy.alpha = source.alpha
+        copy.colorize_type = source.colorize_type if copy.respond_to?(:colorize_type=)
+        return unless source.texture
+
+        image = source.texture.respond_to?(:image_rep) ? source.texture.image_rep : source.texture.filename
+        copy.texture = image
+        copy.texture.size = [source.texture.width, source.texture.height]
+      end
+
       private
 
       def replace_uses(sources, target)
@@ -133,17 +145,6 @@ module SuperMats
           end
         end
         count
-      end
-
-      def copy_properties(source, copy)
-        copy.color = source.color
-        copy.alpha = source.alpha
-        copy.colorize_type = source.colorize_type if copy.respond_to?(:colorize_type=)
-        return unless source.texture
-
-        image = source.texture.respond_to?(:image_rep) ? source.texture.image_rep : source.texture.filename
-        copy.texture = image
-        copy.texture.size = [source.texture.width, source.texture.height]
       end
 
       # Definitions that use the material anywhere inside (recursively).

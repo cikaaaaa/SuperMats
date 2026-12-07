@@ -38,6 +38,22 @@ module SuperMats
           end
         end
 
+        # Tells the panel which materials the selection uses (batched).
+        # With a material (picked with the Paint Bucket or eyedropper), that
+        # material is highlighted instead.
+        def schedule_selection(material = nil)
+          return unless visible?
+
+          @picked_material = material
+          return unless @selection_timer.nil?
+
+          @selection_timer = ::UI.start_timer(0.15, false) do
+            @selection_timer = nil
+            @materials&.do_selection(@picked_material)
+            @picked_material = nil
+          end
+        end
+
         # Sends a message to the dialog (no-op when it is closed).
         def send_message(type, payload = {})
           return unless @dialog&.visible?
@@ -47,6 +63,23 @@ module SuperMats
         end
 
         private
+
+        def controllers
+          send_msg = method(:send_message)
+          model = -> { Sketchup.active_model }
+          {
+            'process:' => ProcessingController.new(
+              model_provider: model, send_to_ui: send_msg, logger: App.logger, engine: App.engine,
+              settings: App.settings, cache_dir: Core::Platform.cache_dir,
+              on_change: -> { schedule_refresh }
+            ),
+            'library:' => LibraryController.new(
+              model_provider: model, send_to_ui: send_msg, logger: App.logger, engine: App.engine,
+              library_dir: Core::Platform.library_dir, work_dir: File.join(Core::Platform.cache_dir, 'work'),
+              dialogs: SketchUpDialogs, paint_tool: -> { Sketchup.send_action('selectPaintTool:') }
+            )
+          }
+        end
 
         def create_dialog
           dialog = ::UI::HtmlDialog.new(
@@ -68,7 +101,8 @@ module SuperMats
             thumbnails: @thumbnails, dialogs: SketchUpDialogs
           )
           router = Router.new(settings: App.settings, logger: App.logger, engine: App.engine,
-                              send_to_ui: method(:send_message), materials: @materials)
+                              send_to_ui: method(:send_message), materials: @materials,
+                              controllers: controllers)
           dialog.add_action_callback('message') { |_ctx, json| router.handle_json(json) }
           dialog.add_action_callback('openLogFolder') { |_ctx| Commands.open_folder(Core::Platform.log_dir) }
           dialog

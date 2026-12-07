@@ -14,14 +14,17 @@ module SuperMats
     # token. Windows stdio pipes are not used because a windowed engine
     # started from SketchUp does not reliably receive them.
     #
-    # Requests are asynchronous: a reader thread queues replies and #poll
-    # delivers them to callbacks on the main thread. Inside SketchUp a UI
-    # timer calls #poll, so SketchUp never blocks waiting for image work.
+    # Requests are asynchronous. #poll, called by a UI timer on SketchUp's
+    # main thread, accepts the engine's connection and reads replies without
+    # blocking, then runs the callbacks. No Ruby threads are used: SketchUp
+    # does not run them while it is busy (for example opening a model).
     class Bridge
       class EngineError < StandardError; end
 
       MAX_RESTARTS = 3
       POLL_INTERVAL_S = 0.05
+      # SketchUp can be busy for a while at startup (opening a model).
+      MIN_START_TIMEOUT_S = 30
 
       Pending = Struct.new(:callback, :deadline, :rpc_method)
 
@@ -33,10 +36,11 @@ module SuperMats
         @plugin_root = plugin_root
         @next_id = 0
         @pending = {}
-        @queue = Queue.new
+        @buffer = String.new(encoding: Encoding::BINARY)
         @lock = Mutex.new
         @outbox = []
         @socket = nil
+        @conn = nil
         @restarts = 0
         @timer = nil
         @pid = nil
@@ -82,13 +86,11 @@ module SuperMats
       # Delivers queued replies, expires timed-out requests and notices a
       # crashed engine. Safe to call often.
       def poll
-        dispatch(@queue.pop(true)) until @queue.empty?
+        pump
         check_start_deadline
         expire_timeouts
         handle_exit unless running? || @wait_thread.nil?
         stop_timer if @pending.empty?
-      rescue ThreadError
-        nil
       end
 
       def stop
@@ -130,8 +132,7 @@ module SuperMats
         @server = TCPServer.new('127.0.0.1', 0)
         @token = Random.urandom(16).unpack1('H*') # OS randomness, no OpenSSL
         spawn_engine(@server.addr[1])
-        @start_deadline = monotonic + (@settings.get('engine.start_timeout_s') || 15)
-        @reader = Thread.new(@server, @token) { |server, token| accept_and_read(server, token) }
+        @start_deadline = monotonic + [@settings.get('engine.start_timeout_s').to_i, MIN_START_TIMEOUT_S].max
       rescue SystemCallError => e
         close_connection
         raise EngineError, "Could not start image engine: #{e.message}"
@@ -149,29 +150,62 @@ module SuperMats
         @wait_thread = Process.detach(@pid)
       end
 
-      # Runs on the reader thread: accept the engine's connection, check the
-      # token, then queue every line it sends.
-      def accept_and_read(server, token)
-        socket = server.accept
-        server.close
-        hello = JSON.parse(socket.gets || '{}')
-        unless hello['token'] == token
-          socket.close
-          @queue << JSON.generate(id: nil, connect_error: 'Engine sent a wrong token')
-          return
-        end
-        flush_outbox(socket)
-        socket.each_line { |line| @queue << line }
-      rescue StandardError => e
-        @queue << JSON.generate(id: nil, connect_error: e.message) unless server.closed? && socket.nil?
+      # Accepts the engine's connection and reads whatever it has sent,
+      # without blocking.
+      def pump
+        accept_connection if @server && !@conn
+        read_available if @conn
       end
 
-      def flush_outbox(socket)
-        @lock.synchronize do
-          @outbox.each { |line| socket.write(line) }
-          @outbox.clear
-          @socket = socket
+      def accept_connection
+        conn = @server.accept_nonblock(exception: false)
+        return if conn == :wait_readable
+
+        @server.close
+        @server = nil
+        @conn = conn
+        @buffer = String.new(encoding: Encoding::BINARY)
+      end
+
+      def read_available
+        loop do
+          chunk = @conn.read_nonblock(65_536, exception: false)
+          break if chunk == :wait_readable
+          return connection_lost('closed') if chunk.nil?
+
+          @buffer << chunk
         end
+        while (index = @buffer.index("\n"))
+          line = @buffer.slice!(0..index).force_encoding(Encoding::UTF_8)
+          @socket ? dispatch(line) : check_hello(line)
+        end
+      rescue IOError, SystemCallError => e
+        connection_lost(e.message)
+      end
+
+      # The first line from the engine must carry the token.
+      def check_hello(line)
+        hello = JSON.parse(line)
+        unless hello.is_a?(Hash) && hello['token'] == @token
+          @logger.error('Engine sent a wrong token; closing the connection')
+          return connection_lost(nil)
+        end
+        @lock.synchronize do
+          @outbox.each { |out| @conn.write(out) }
+          @outbox.clear
+          @socket = @conn
+        end
+        @start_deadline = nil
+        @logger.info('Engine connected')
+      rescue JSON::ParserError
+        connection_lost('invalid hello')
+      end
+
+      # The engine closed the connection. If it also exited, #handle_exit
+      # reports it; a planned stop or restart is not an error.
+      def connection_lost(reason)
+        @logger.info("Engine connection closed (#{reason})") if reason
+        close_connection
       end
 
       def send_line(line)
@@ -188,20 +222,24 @@ module SuperMats
 
       def close_connection
         @lock.synchronize do
-          @socket&.close
+          close_quietly(@conn)
+          @conn = nil
           @socket = nil
           @outbox.clear
         end
-        @server&.close unless @server&.closed?
+        @buffer = String.new(encoding: Encoding::BINARY)
+        close_quietly(@server)
         @server = nil
-      rescue IOError
+      end
+
+      def close_quietly(io)
+        io.close if io && !io.closed?
+      rescue IOError, SystemCallError
         nil
       end
 
       def dispatch(line)
         msg = JSON.parse(line)
-        return @logger.error("Engine connection failed: #{msg['connect_error']}") if msg['connect_error']
-
         pending = @pending.delete(msg['id'])
         return @logger.debug("Engine message without request: #{line.chomp}") unless pending
 
@@ -212,7 +250,7 @@ module SuperMats
       end
 
       def check_start_deadline
-        return if @start_deadline.nil? || connected?
+        return if @start_deadline.nil? || connected? || @conn
         return if monotonic < @start_deadline
 
         @start_deadline = nil

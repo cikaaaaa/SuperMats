@@ -26,7 +26,7 @@ module SuperMats
         @send.call('app:error', { message: e.message })
       end
 
-      ACTIONS = %w[list rename duplicate merge purge select set_size import replace export].freeze
+      ACTIONS = %w[list rename duplicate merge purge select set_size import replace export selection].freeze
 
       # Sends the material list (also used by the model observers).
       def do_list(_payload = {})
@@ -37,6 +37,20 @@ module SuperMats
         duplicates = Materials::Scanner.duplicate_groups(items)
         @send.call('materials:data', { items: items, duplicates: duplicates,
                                        pbr_supported: Core::VersionInfo.supports?(:pbr_materials) })
+      end
+
+      # Sends the names of the materials used by the current selection (or
+      # the one material the user just picked) so the panel highlights them.
+      def do_selection(material = nil)
+        model = @model_provider.call
+        return unless model
+
+        if material
+          @send.call('materials:picked', { names: [material.name], source: 'current' })
+        else
+          names = Materials::Scanner.materials_of(model.selection).map(&:name)
+          @send.call('materials:picked', { names: names, source: 'selection' })
+        end
       end
 
       private
@@ -126,15 +140,8 @@ module SuperMats
         @dialogs.open_file(title, Materials::TextureIO::FILE_FILTER)
       end
 
-      # Accepts SketchUp length text in the model's units ("1000mm", "1m",
-      # "3'"). Returns inches.
       def parse_length(text)
-        text = text.to_s.strip
-        raise ArgumentError, 'Enter a width, for example 1000mm' if text.empty?
-
-        text.respond_to?(:to_l) ? text.to_l.to_f : Float(text)
-      rescue ArgumentError
-        raise ArgumentError, "'#{text}' is not a valid length"
+        Lengths.parse(text)
       end
     end
 

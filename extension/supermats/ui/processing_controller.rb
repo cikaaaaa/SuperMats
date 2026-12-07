@@ -1,0 +1,169 @@
+# frozen_string_literal: true
+
+module SuperMats
+  module UI
+    # Handles 'process:*' messages: before/after previews, applying
+    # processing to a material, reverting to the original, and creating
+    # randomized variations. Image work runs in the engine; SketchUp stays
+    # responsive while it runs.
+    class ProcessingController
+      ACTIONS = %w[preview apply revert variations].freeze
+      MAX_VARIATIONS = 8
+      PROCESS_TIMEOUT_S = 600
+
+      # engine: Engine::Bridge (or a test double with #request).
+      # on_change: called after a material changed (refreshes the list).
+      def initialize(model_provider:, send_to_ui:, logger:, engine:, settings:, cache_dir:, on_change: nil)
+        @model_provider = model_provider
+        @send = send_to_ui
+        @logger = logger
+        @engine = engine
+        @settings = settings
+        @cache_dir = cache_dir
+        @on_change = on_change
+        @busy = {}
+        @sources = {}
+      end
+
+      def handle(type, payload)
+        action = type.delete_prefix('process:')
+        raise ArgumentError, "Unknown request: #{type}" unless ACTIONS.include?(action)
+
+        send(:"do_#{action}", payload)
+      rescue Materials::OperationError, ArgumentError, Engine::Bridge::EngineError => e
+        @send.call('app:error', { message: e.message })
+      end
+
+      private
+
+      def processing
+        model = @model_provider.call
+        raise ArgumentError, 'No model is open' unless model
+
+        keep = @settings.get('processing.keep_originals') != false
+        Materials::Processing.new(model, Materials::Manager.new(model, logger: @logger),
+                                  cache_dir: @cache_dir, keep_originals: keep)
+      end
+
+      def max_px
+        @settings.get('processing.max_texture_px') || 8192
+      end
+
+      # The exported image is reused while the texture stays the same, so
+      # moving a slider does not export a large image every time.
+      def source_for(name, proc_obj)
+        texture = @model_provider.call.materials[name]&.texture
+        key = texture && [texture.filename, texture.image_width, texture.image_height]
+        cached = @sources[name]
+        return cached[1] if cached && cached[0] == key && File.file?(cached[1])
+
+        path = proc_obj.export_source(name)
+        @sources[name] = [key, path]
+        path
+      end
+
+      def do_preview(payload)
+        name = payload['name'].to_s
+        src = source_for(name, processing)
+        params = { src: src, steps: payload['steps'], max_px: max_px }
+        @engine.request('image.preview', params) do |result, error|
+          reply = { name: name, req: payload['req'] }
+          reply = error ? reply.merge(error: error) : reply.merge(result.transform_keys(&:to_sym))
+          @send.call('process:preview', reply)
+        end
+      end
+
+      def do_apply(payload)
+        name = payload['name'].to_s
+        proc_obj = processing
+        start_job(name)
+        process(proc_obj, name, payload['steps'], payload) do |result|
+          proc_obj.apply(name, result['path'], title: payload['title'] || 'Process Texture')
+          note = result['limited'] ? " (limited to #{max_px} px)" : ''
+          finish_job(name, "#{name}: new texture #{result['width']}×#{result['height']} px#{note}")
+        end
+      end
+
+      def do_revert(payload)
+        name = payload['name'].to_s
+        processing.revert(name)
+        @sources.delete(name)
+        changed
+        @send.call('materials:done', { message: "Original texture restored for #{name}" })
+      end
+
+      # Each variation is the material's image with a different random seed.
+      def do_variations(payload)
+        name = payload['name'].to_s
+        count = payload['count'].to_i.clamp(1, MAX_VARIATIONS)
+        proc_obj = processing
+        start_job(name)
+        seed = Random.rand(1_000_000)
+        extra = Array(payload['steps'])
+        paths = []
+        count.times do |i|
+          steps = extra + [{ 'op' => 'randomize', 'seed' => seed + i, 'strength' => payload['strength'] || 50 }]
+          process(proc_obj, name, steps, payload) do |result|
+            paths << result['path']
+            next unless paths.size == count
+
+            made = proc_obj.create_variations(name, paths.sort)
+            finish_job(name, "Created #{made.size} variation(s) of #{name}")
+          end
+        end
+      end
+
+      # Runs image.process on the material's current image; the block gets
+      # the result. Errors end the job.
+      def process(proc_obj, name, steps, payload, &on_result)
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        params = { src: proc_obj.export_source(name), out_dir: proc_obj.processed_dir, name: name,
+                   steps: steps, format: payload['format'] || 'auto',
+                   quality: payload['quality'] || 90, max_px: max_px }
+        @engine.request('image.process', params, timeout: PROCESS_TIMEOUT_S) do |result, error|
+          next fail_job(name, error) if error
+          next unless @busy[name] # an earlier step of this job failed
+
+          on_result.call(result)
+          log_timing(name, started, result)
+        rescue Materials::OperationError => e
+          fail_job(name, e.message)
+        end
+      rescue StandardError
+        fail_job(name, nil)
+        raise
+      end
+
+      def log_timing(name, started, result)
+        total = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+        @logger.info(format('Processed %<n>s: %<w>sx%<h>s px in %<t>.2fs (engine %<e>ss)',
+                            n: name, w: result['width'], h: result['height'], t: total, e: result['seconds']))
+      end
+
+      def start_job(name)
+        raise ArgumentError, "#{name} is already being processed" if @busy[name]
+
+        @busy[name] = true
+        @send.call('process:job', { name: name, state: 'running' })
+      end
+
+      def finish_job(name, message)
+        @busy.delete(name)
+        @sources.delete(name)
+        changed
+        @send.call('process:job', { name: name, state: 'done', message: message })
+      end
+
+      def fail_job(name, message)
+        return unless @busy.delete(name)
+
+        @logger.warn("Processing #{name} failed: #{message}") if message
+        @send.call('process:job', { name: name, state: 'error', message: message || 'Processing failed' })
+      end
+
+      def changed
+        @on_change&.call
+      end
+    end
+  end
+end
