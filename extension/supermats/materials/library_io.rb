@@ -48,6 +48,8 @@ module SuperMats
       private
 
       def existing_for(item)
+        return nil unless item['id'] # without an id every untagged material would match
+
         @model.materials.find do |m|
           m.respond_to?(:get_attribute) && m.get_attribute(DICT, 'library_id') == item['id']
         end

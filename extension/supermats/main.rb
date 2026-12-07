@@ -24,6 +24,7 @@ module SuperMats
   require File.join(PLUGIN_ROOT, 'ui', 'pbr_actions')
   require File.join(PLUGIN_ROOT, 'ui', 'processing_controller')
   require File.join(PLUGIN_ROOT, 'ui', 'library_controller')
+  require File.join(PLUGIN_ROOT, 'ui', 'generator_controller')
   require File.join(PLUGIN_ROOT, 'ui', 'router')
   require File.join(PLUGIN_ROOT, 'ui', 'panel')
   require File.join(PLUGIN_ROOT, 'commands')

@@ -265,3 +265,10 @@ input[type='number'] {
 .sm-mapinfo { display: flex; flex-direction: column; gap: 2px; }
 .sm-mapinfo .sm-row { justify-content: space-between; }
 .sm-mapwhere { color: var(--sm-accent); }
+
+/* New material sheet */
+.sm-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.sm-kind { border: 1px solid var(--sm-border); background: var(--sm-surface); color: inherit; border-radius: 14px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.sm-kind.is-active { background: var(--sm-accent); border-color: var(--sm-accent); color: #fff; }
+.sm-colorfield input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--sm-border); border-radius: 4px; background: none; }
+.sm-field input[type=number] { width: 110px; }

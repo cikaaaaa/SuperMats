@@ -103,6 +103,7 @@ export function initLibrary(toast) {
     render();
   });
   on('library:done', ({ message }) => toast(message, 'ok'));
+  on('library:refresh', () => refreshLibrary());
   on('library:busy', ({ message }) => toast(message, 'ok'));
 
   $('#lib-search').addEventListener('input', (e) => {

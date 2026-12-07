@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.8.0 – Live 3D PBR preview and map tips (unreleased)
+## 0.8.0 – Live 3D PBR preview, map tips, new materials (unreleased)
+
+- New material…: create materials from settings with a live 3D preview: tiles, brick, wood planks, concrete, stone paving, terrazzo and marble (colours, sizes, joints, gloss, "New variation"). All are seamless and come with their own height and roughness, so the normal, roughness and AO maps follow the real shape (joints sit lower, polished stone is shiny). Also from your own picture (maps made from it) or a plain colour. Set the name, real width and texture size (1K/2K/4K), then add it to the model, save it to your library (with a category), or both.
+- Fixed: a library material without an id could be matched to an unrelated model material.
 
 - PBR maps: a live 3D preview (sphere, cube or flat panel) with studio lighting, drawn with three.js (MIT). Every slider and tick shows on it straight away; drag to turn it, and set how often the texture repeats. Falls back to the flat lit preview if the PC has no WebGL.
 - "Maps and where to use them": every map (colour, normal, roughness, AO, metallic, height) with a thumbnail, what it does and which slot it goes in, for SketchUp 2025+, V-Ray, Enscape, D5 Render or Twinmotion/Unreal (the choice is remembered).
