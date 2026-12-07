@@ -139,3 +139,77 @@ input[type='search'], input[type='text'] {
 .sm-row--wrap { flex-wrap: wrap; }
 .sm-empty.sm-muted { padding: 20px; text-align: center; }
 .sm-toast[data-kind='ok'] { background: var(--sm-ok); }
+
+/* ----- Shared ----- */
+.sm-button--primary { background: var(--sm-accent); border-color: var(--sm-accent); color: #fff; }
+.sm-button--danger { background: var(--sm-bad); border-color: var(--sm-bad); color: #fff; }
+.sm-danger { color: var(--sm-bad); }
+.sm-badge--muted { background: var(--sm-muted); }
+.sm-badge--busy { background: var(--sm-warn); }
+.sm-inline { display: inline-flex; align-items: center; gap: 6px; }
+input[type='number'] {
+  width: 56px; font: inherit; color: var(--sm-fg); background: var(--sm-surface);
+  border: 1px solid var(--sm-border); border-radius: 6px; padding: 3px 6px;
+}
+
+/* ----- Sheets (processing, save, import) ----- */
+.sm-overlay {
+  position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, 0.35);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sm-sheet {
+  width: 100%; max-height: 92vh; overflow: auto; background: var(--sm-bg);
+  border-radius: 10px 10px 0 0; box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.25);
+}
+.sm-sheet-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; background: var(--sm-bg); border-bottom: 1px solid var(--sm-border);
+}
+.sm-sheet-head h2 { font-size: 14px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-sheet-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 16px; }
+.sm-sheet-actions {
+  position: sticky; bottom: -16px; background: var(--sm-bg); padding: 8px 0 12px;
+  margin-bottom: -16px; border-top: 1px solid var(--sm-border);
+}
+.sm-compare {
+  position: sticky; top: 41px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  background: var(--sm-bg); padding: 4px 0 2px; margin-top: -4px;
+}
+.sm-compare figure { margin: 0; text-align: center; }
+.sm-compare img {
+  width: 100%; height: 150px; object-fit: contain; border-radius: 6px; border: 1px solid var(--sm-border);
+  background: repeating-conic-gradient(var(--sm-surface) 0 25%, var(--sm-bg) 0 50%) 0 0 / 16px 16px;
+}
+.sm-compare figcaption { font-size: 11px; color: var(--sm-muted); }
+.sm-fieldset { border: 1px solid var(--sm-border); border-radius: 6px; padding: 6px 10px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.sm-fieldset legend { font-weight: 600; padding: 0 4px; }
+.sm-slider { display: grid; grid-template-columns: 78px 1fr 40px; align-items: center; gap: 6px; }
+.sm-slider output { text-align: right; font-variant-numeric: tabular-nums; }
+.sm-crops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sm-crop { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--sm-muted); }
+.sm-crop input { width: 100%; }
+
+/* ----- Library tab ----- */
+.sm-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.sm-card { position: relative; border: 1px solid var(--sm-border); border-radius: 8px; overflow: hidden; background: var(--sm-surface); }
+.sm-card.is-open { grid-column: 1 / -1; }
+.sm-card-main {
+  width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 0 6px;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.sm-card.is-open .sm-card-main { flex-direction: row; align-items: center; gap: 8px; padding: 6px; flex-wrap: wrap; }
+.sm-card-thumb { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.sm-card.is-open .sm-card-thumb { width: 72px; border-radius: 4px; }
+.sm-card-name, .sm-card-main > .sm-small { padding: 0 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-card-name { font-weight: 600; }
+.sm-card-badge { position: absolute; left: 4px; top: 4px; margin: 0; }
+.sm-card.is-open .sm-card-badge { position: static; }
+.sm-star {
+  position: absolute; right: 4px; top: 4px; background: rgba(0, 0, 0, 0.35); color: #fff; border: 0;
+  border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-size: 14px; line-height: 24px; padding: 0;
+}
+.sm-star.is-on { color: #fbbf24; }
+.sm-toolbar .sm-star { position: static; width: auto; height: auto; border-radius: 6px; background: var(--sm-bg); color: var(--sm-muted); border: 1px solid var(--sm-border); padding: 4px 10px; }
+.sm-toolbar .sm-star.is-on { color: #f59e0b; border-color: #f59e0b; }
+.sm-card-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 8px; align-items: center; }
+.sm-card-edit { display: flex; flex-direction: column; gap: 4px; width: 100%; }

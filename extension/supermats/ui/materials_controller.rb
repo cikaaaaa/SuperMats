@@ -126,15 +126,8 @@ module SuperMats
         @dialogs.open_file(title, Materials::TextureIO::FILE_FILTER)
       end
 
-      # Accepts SketchUp length text in the model's units ("1000mm", "1m",
-      # "3'"). Returns inches.
       def parse_length(text)
-        text = text.to_s.strip
-        raise ArgumentError, 'Enter a width, for example 1000mm' if text.empty?
-
-        text.respond_to?(:to_l) ? text.to_l.to_f : Float(text)
-      rescue ArgumentError
-        raise ArgumentError, "'#{text}' is not a valid length"
+        Lengths.parse(text)
       end
     end
 

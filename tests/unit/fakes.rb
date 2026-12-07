@@ -37,6 +37,16 @@ module Fakes
 
     def display_name = name
 
+    def attributes = @attributes ||= {}
+    def get_attribute(dict, key, default = nil) = attributes.fetch([dict, key], default)
+    def set_attribute(dict, key, value) = attributes[[dict, key]] = value
+    def delete_attribute(dict, key) = attributes.delete([dict, key])
+
+    def write_thumbnail(path, _size)
+      File.write(path, 'thumb')
+      true
+    end
+
     # SketchUp reads the image; here we only accept names ending in .png/.jpg.
     def texture=(source)
       @texture = if source.is_a?(Texture)
@@ -53,6 +63,8 @@ module Fakes
     def initialize(list = [])
       @list = list
     end
+
+    attr_accessor :current
 
     def each(&) = @list.each(&)
     def [](name) = @list.find { |m| m.name == name }
@@ -108,6 +120,7 @@ module Fakes
     attr_reader :items
 
     def initialize = @items = []
+    def each(&) = @items.each(&)
     def clear = @items.clear
     def add(entity) = @items << entity
     def length = @items.length

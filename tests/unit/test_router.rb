@@ -95,4 +95,14 @@ class TestRouter < Minitest::Test
     @router.handle_json('{bad')
     assert_equal 1, @sent.size
   end
+
+  def test_prefixed_messages_go_to_controllers
+    handled = []
+    controller = Object.new
+    controller.define_singleton_method(:handle) { |type, payload| handled << [type, payload] }
+    router = SuperMats::UI::Router.new(settings: @settings, logger: @logger, engine: @engine,
+                                       send_to_ui: ->(*) {}, controllers: { 'library:' => controller })
+    router.handle('library:list', { 'query' => 'x' })
+    assert_equal [['library:list', { 'query' => 'x' }]], handled
+  end
 end

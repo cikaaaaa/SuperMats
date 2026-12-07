@@ -1,19 +1,10 @@
 import { on, send } from './bridge.js';
+import { $, el } from './dom.js';
+import { openSaveSheet } from './library-view.js';
+import { isBusy, openProcessing } from './process-view.js';
 import { duplicateText, filterAndSort, summary, textureText, usageText } from './materials.js';
 
-const $ = (sel) => document.querySelector(sel);
 const state = { items: [], duplicates: [], query: '', sort: 'name', checked: new Set(), open: null };
-
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  Object.entries(attrs).forEach(([k, v]) => {
-    if (k === 'class') node.className = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? '' : v);
-  });
-  children.flat().forEach((c) => node.append(c instanceof Node ? c : document.createTextNode(String(c))));
-  return node;
-}
 
 function swatch(item) {
   if (item.thumb) return el('img', { class: 'sm-thumb', src: item.thumb, alt: '' });
@@ -34,7 +25,13 @@ function details(item) {
       el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:select', { name: item.name }) }, 'Select in model'),
       el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:replace', { name: item.name }) }, item.texture ? 'Replace texture…' : 'Add texture…'),
       el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:duplicate', { name: item.name }) }, 'Duplicate'),
-      item.texture ? el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:export', { names: [item.name] }) }, 'Export…') : ''));
+      item.texture ? el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:export', { names: [item.name] }) }, 'Export…') : '',
+      el('button', { type: 'button', class: 'sm-button', onclick: () => openSaveSheet([item.name]) }, 'Save to library…')),
+    item.texture
+      ? el('div', { class: 'sm-row sm-row--wrap' },
+        el('button', { type: 'button', class: 'sm-button sm-button--primary', disabled: isBusy(item.name), onclick: () => openProcessing(item.name) }, 'Process texture…'),
+        item.revertable ? el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => send('process:revert', { name: item.name }) }, 'Revert to original') : '')
+      : '');
 }
 
 function row(item) {
@@ -45,7 +42,9 @@ function row(item) {
       el('input', { type: 'checkbox', checked, 'aria-label': `Select ${item.name}`, onchange: (e) => toggleCheck(item.name, e.target.checked) }),
       swatch(item),
       el('button', { type: 'button', class: 'sm-item-main', 'aria-expanded': String(open), onclick: () => { state.open = open ? null : item.name; render(); } },
-        el('span', { class: 'sm-item-name' }, item.name, item.pbr ? el('span', { class: 'sm-badge' }, 'PBR') : ''),
+        el('span', { class: 'sm-item-name' }, item.name, item.pbr ? el('span', { class: 'sm-badge' }, 'PBR') : '',
+          item.revertable ? el('span', { class: 'sm-badge sm-badge--muted', title: 'Processed by SuperMats; the original is kept' }, 'Edited') : '',
+          isBusy(item.name) ? el('span', { class: 'sm-badge sm-badge--busy' }, 'Processing…') : ''),
         el('span', { class: 'sm-small sm-muted' }, `${usageText(item.uses)} · ${textureText(item.texture)}`))),
     open ? details(item) : '');
 }
@@ -72,6 +71,10 @@ function renderDuplicates() {
     ...state.duplicates.map((group) => el('div', { class: 'sm-row sm-row--wrap' },
       el('span', { class: 'sm-small' }, group.join(', ')),
       el('button', { type: 'button', class: 'sm-button sm-button--small', onclick: () => send('materials:merge', { sources: group.slice(1), target: group[0] }) }, `Merge into ${group[0]}`))));
+}
+
+export function renderMaterials() {
+  render();
 }
 
 function render() {
@@ -101,6 +104,7 @@ export function initMaterials(toast) {
   $('#mat-refresh').addEventListener('click', () => send('materials:list'));
   $('#mat-clear').addEventListener('click', () => { state.checked.clear(); render(); });
   $('#mat-export').addEventListener('click', () => send('materials:export', { names: [...state.checked] }));
+  $('#mat-save-lib').addEventListener('click', () => openSaveSheet([...state.checked]));
   $('#mat-merge').addEventListener('click', () => {
     const target = $('#mat-merge-target').value;
     const sources = [...state.checked].filter((n) => n !== target);

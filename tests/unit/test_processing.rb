@@ -1,0 +1,282 @@
+# frozen_string_literal: true
+
+require_relative 'test_helper'
+require_relative 'fakes'
+%w[scanner manager texture_io processing library_io thumbnails].each do |f|
+  require File.join(PLUGIN_ROOT_DIR, 'materials', f)
+end
+%w[lengths processing_controller library_controller].each { |f| require File.join(PLUGIN_ROOT_DIR, 'ui', f) }
+
+# Engine double: records requests; the test answers them with #reply.
+class RecordingEngine
+  attr_reader :requests
+
+  def initialize = @requests = []
+
+  def request(method, params = {}, timeout: nil, &block)
+    @requests << { method: method, params: params, timeout: timeout, callback: block }
+  end
+
+  def reply(index, result, error = nil) = @requests[index][:callback].call(result, error)
+  def last = @requests.last
+end
+
+class TestProcessing < Minitest::Test
+  def setup
+    @dir = Dir.mktmpdir
+    @brick = Fakes::Material.new('Brick', texture: Fakes::Texture.new('brick.jpg', 512, 512, 20.0))
+    @model = Fakes::Model.new(materials: [@brick, Fakes::Material.new('Glass')])
+    @manager = SuperMats::Materials::Manager.new(@model)
+    @processing = SuperMats::Materials::Processing.new(@model, @manager, cache_dir: @dir)
+    @new_image = File.join(@dir, 'new.png')
+    File.write(@new_image, 'x')
+  end
+
+  def teardown = FileUtils.remove_entry(@dir)
+
+  def test_export_source_writes_into_work_folder
+    path = @processing.export_source('Brick')
+    assert File.file?(path)
+    assert_equal File.join(@dir, 'work'), File.dirname(path)
+    assert_equal '.jpg', File.extname(path)
+  end
+
+  def test_export_source_needs_texture
+    assert_raises(SuperMats::Materials::OperationError) { @processing.export_source('Glass') }
+  end
+
+  def test_apply_keeps_width_and_saves_original_once
+    @processing.apply('Brick', @new_image)
+    assert_equal @new_image, @brick.texture.filename
+    assert_in_delta 20.0, @brick.texture.width
+    assert_in_delta 10.0, @brick.texture.height # 1024x512 image
+    original = @processing.original_file(@brick)
+    assert File.file?(original)
+    @processing.apply('Brick', @new_image)
+    assert_equal original, @processing.original_file(@brick), 'first original is kept'
+    assert_equal [[:start, 'SuperMats: Process Texture'], [:commit]] * 2, @model.operations
+  end
+
+  def test_apply_without_keeping_originals
+    processing = SuperMats::Materials::Processing.new(@model, @manager, cache_dir: @dir, keep_originals: false)
+    processing.apply('Brick', @new_image)
+    assert_nil processing.original_file(@brick)
+  end
+
+  def test_revert_restores_original_size_and_clears_record
+    @processing.apply('Brick', @new_image)
+    original = @processing.original_file(@brick)
+    File.rename(original, original.sub(/\.jpg\z/, '.png')) # fake texture= only reads .png/.jpg
+    @brick.set_attribute('SuperMats', 'original_file', original.sub(/\.jpg\z/, '.png'))
+    @processing.revert('Brick')
+    assert_match(/originals/, @brick.texture.filename)
+    assert_in_delta 20.0, @brick.texture.height
+    assert_nil @processing.original_file(@brick)
+  end
+
+  def test_revert_without_original
+    error = assert_raises(SuperMats::Materials::OperationError) { @processing.revert('Brick') }
+    assert_match(/No original/, error.message)
+  end
+
+  def test_create_variations
+    made = @processing.create_variations('Brick', [@new_image, @new_image])
+    assert_equal ['Brick var 1', 'Brick var 2'], made.map(&:name)
+    assert_in_delta 20.0, made.first.texture.width
+    assert_equal 4, @model.materials.length
+  end
+end
+
+class TestProcessingController < Minitest::Test
+  def setup
+    @dir = Dir.mktmpdir
+    @brick = Fakes::Material.new('Brick', texture: Fakes::Texture.new('brick.jpg', 512, 512, 20.0))
+    @model = Fakes::Model.new(materials: [@brick])
+    @engine = RecordingEngine.new
+    @sent = []
+    @changes = 0
+    @settings = SuperMats::Core::Settings.new(File.join(@dir, 'settings.json'))
+    @controller = SuperMats::UI::ProcessingController.new(
+      model_provider: -> { @model }, send_to_ui: ->(t, p) { @sent << [t, p] },
+      logger: SuperMats::Core::Logger.new(@dir), engine: @engine, settings: @settings,
+      cache_dir: @dir, on_change: -> { @changes += 1 }
+    )
+    @out = File.join(@dir, 'out.png')
+    File.write(@out, 'x')
+  end
+
+  def teardown = FileUtils.remove_entry(@dir)
+  def last(type) = @sent.reverse.find { |t, _| t == type }&.last
+
+  def test_preview_sends_result_and_reuses_export
+    steps = [{ 'op' => 'adjust', 'brightness' => 10 }]
+    @controller.handle('process:preview', { 'name' => 'Brick', 'steps' => steps, 'req' => 3 })
+    assert_equal 'image.preview', @engine.last[:method]
+    assert_equal steps, @engine.last[:params][:steps]
+    @engine.reply(0, { 'before' => 'data:a', 'after' => 'data:b', 'result_size' => [512, 512] })
+    assert_equal 3, last('process:preview')[:req]
+    assert_equal 'data:b', last('process:preview')[:after]
+    @controller.handle('process:preview', { 'name' => 'Brick', 'steps' => steps, 'req' => 4 })
+    assert_equal @engine.requests[0][:params][:src], @engine.requests[1][:params][:src]
+  end
+
+  def test_apply_runs_job_and_updates_material
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [{ 'op' => 'seamless' }] })
+    assert_equal 'running', last('process:job')[:state]
+    assert_equal 8192, @engine.last[:params][:max_px]
+    @engine.reply(0, { 'path' => @out, 'width' => 1024, 'height' => 512 })
+    assert_equal 'done', last('process:job')[:state]
+    assert_equal @out, @brick.texture.filename
+    assert_equal 1, @changes
+  end
+
+  def test_apply_twice_is_refused_while_busy
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [] })
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [] })
+    assert_match(/already being processed/, last('app:error')[:message])
+  end
+
+  def test_engine_error_ends_job
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [] })
+    @engine.reply(0, nil, 'Choose at least one change')
+    assert_equal({ name: 'Brick', state: 'error', message: 'Choose at least one change' }, last('process:job'))
+    assert_empty @model.operations
+  end
+
+  def test_variations_wait_for_all_results
+    @controller.handle('process:variations', { 'name' => 'Brick', 'count' => 3, 'strength' => 40 })
+    assert_equal 3, @engine.requests.size
+    seeds = @engine.requests.map { |r| r[:params][:steps].last['seed'] }
+    assert_equal 3, seeds.uniq.size
+    2.times { |i| @engine.reply(i, { 'path' => @out }) }
+    assert_equal 1, @model.materials.length
+    @engine.reply(2, { 'path' => @out })
+    assert_equal 4, @model.materials.length
+    assert_match(/Created 3 variation/, last('process:job')[:message])
+  end
+
+  def test_revert_message
+    @controller.handle('process:revert', { 'name' => 'Brick' })
+    assert_match(/No original/, last('app:error')[:message])
+  end
+end
+
+class TestLibraryController < Minitest::Test
+  class FakeDialogs
+    attr_accessor :folder
+
+    def choose_folder(_title) = folder
+  end
+
+  def setup
+    @dir = Dir.mktmpdir
+    @brick = Fakes::Material.new('Brick', texture: Fakes::Texture.new('brick.jpg', 512, 512, 20.0))
+    @model = Fakes::Model.new(materials: [@brick])
+    @engine = RecordingEngine.new
+    @sent = []
+    @painted = 0
+    @dialogs = FakeDialogs.new
+    @controller = SuperMats::UI::LibraryController.new(
+      model_provider: -> { @model }, send_to_ui: ->(t, p) { @sent << [t, p] },
+      logger: SuperMats::Core::Logger.new(@dir), engine: @engine,
+      library_dir: File.join(@dir, 'library'), work_dir: File.join(@dir, 'work'),
+      dialogs: @dialogs, paint_tool: -> { @painted += 1 }
+    )
+    @image = File.join(@dir, 'oak.png')
+    File.write(@image, 'x')
+  end
+
+  def teardown = FileUtils.remove_entry(@dir)
+  def last(type) = @sent.reverse.find { |t, _| t == type }&.last
+
+  def test_list_converts_paths_to_urls
+    @controller.handle('library:list', { 'query' => 'oak' })
+    assert_equal 'oak', @engine.last[:params]['query']
+    assert_equal File.join(@dir, 'library'), @engine.last[:params][:root]
+    @engine.reply(0, { 'items' => [{ 'id' => 'a', 'name' => 'Oak', 'thumb' => '/x y/t.jpg', 'texture' => '/t',
+                                     'maps' => { 'normal' => '/n' } }], 'categories' => [], 'total' => 1 })
+    item = last('library:data')[:items].first
+    assert_equal 'file:///x%20y/t.jpg', item['thumb']
+    assert item['pbr']
+    refute item.key?('texture')
+  end
+
+  def test_save_exports_texture_and_cleans_up
+    @controller.handle('library:save', { 'names' => ['Brick'], 'category' => 'Masonry', 'tags' => 'red' })
+    item = @engine.last[:params][:item]
+    assert_equal 'Masonry', item[:category]
+    assert File.file?(item[:texture])
+    assert_in_delta 508.0, item[:width_mm]
+    refute item.key?(:work_dir)
+    @engine.reply(0, { 'name' => 'Brick' })
+    refute File.exist?(File.dirname(item[:texture]))
+    assert_match(/Saved 1 material/, last('library:done')[:message])
+    assert_equal 'library.list', @engine.last[:method]
+  end
+
+  def test_apply_creates_material_once_and_selects_paint_tool
+    item = { 'id' => 'abc', 'name' => 'Oak', 'color' => '#aa8844', 'alpha' => 1.0, 'texture' => @image,
+             'width_mm' => 1016.0, 'height_mm' => nil, 'maps' => {}, 'pbr' => {} }
+    2.times do |i|
+      @controller.handle('library:apply', { 'id' => 'abc' })
+      @engine.reply(i, item)
+    end
+    oak = @model.materials['Oak']
+    assert_in_delta 40.0, oak.texture.width
+    assert_in_delta 20.0, oak.texture.height
+    assert_equal 2, @model.materials.length, 'second apply reuses the material'
+    assert_same oak, @model.materials.current
+    assert_equal 2, @painted
+  end
+
+  def test_apply_paint_needs_selection
+    @controller.handle('library:apply', { 'id' => 'abc', 'paint' => true })
+    @engine.reply(0, { 'id' => 'abc', 'name' => 'Oak' })
+    assert_match(/Select faces/, last('app:error')[:message])
+    face = Fakes::Face.new
+    @model.selection.add(face)
+    @controller.handle('library:apply', { 'id' => 'abc', 'paint' => true })
+    @engine.reply(1, { 'id' => 'abc', 'name' => 'Oak' })
+    assert_equal 'Oak', face.material.name
+  end
+
+  def test_update_only_passes_editable_fields
+    @controller.handle('library:update', { 'id' => 'a', 'changes' => { 'name' => 'B', 'id' => 'evil' } })
+    assert_equal({ 'name' => 'B' }, @engine.last[:params][:changes])
+  end
+
+  def test_import_folder
+    @dialogs.folder = @dir
+    @controller.handle('library:import_folder', { 'width' => '2000', 'category' => 'Wood' })
+    params = @engine.last[:params]
+    assert_in_delta 2000 * 25.4, params[:width_mm] # plain number = inches outside SketchUp
+    @engine.reply(0, { 'added' => 3, 'skipped' => 1, 'failed' => [] })
+    assert_equal 'Imported 3 material(s), 1 already in the library', last('library:done')[:message]
+  end
+
+  def test_import_folder_cancelled
+    @controller.handle('library:import_folder', {})
+    assert_empty @engine.requests
+  end
+end
+
+class TestLengthsAndUrls < Minitest::Test
+  def test_tidy_length
+    tidy = SuperMats::Materials::Scanner.method(:tidy_length)
+    assert_equal '1000 mm', tidy.call('1000.0000 mm')
+    assert_equal '12.5 mm', tidy.call('12.5000 mm')
+    assert_equal '1000 mm', tidy.call('1000 mm')
+    assert_equal '~ 3,25 m', tidy.call('~ 3,2500 m')
+  end
+
+  def test_parse_rejects_zero_and_text
+    assert_raises(ArgumentError) { SuperMats::UI::Lengths.parse('0') }
+    assert_raises(ArgumentError) { SuperMats::UI::Lengths.parse('abc') }
+    assert_raises(ArgumentError) { SuperMats::UI::Lengths.parse('') }
+  end
+
+  def test_file_url
+    url = SuperMats::Materials::Thumbnails.file_url('C:\\Users\\Jo Ann\\#1.png')
+    assert_equal 'file:///C:/Users/Jo%20Ann/%231.png', url
+  end
+end

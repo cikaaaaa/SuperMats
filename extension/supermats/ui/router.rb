@@ -16,8 +16,11 @@ module SuperMats
         'ui.theme' => %w[system light dark]
       }.freeze
 
-      def initialize(settings:, logger:, engine:, send_to_ui:, materials: nil)
+      # controllers: { 'process:' => controller, ... } for other message
+      # groups; each controller responds to #handle(type, payload).
+      def initialize(settings:, logger:, engine:, send_to_ui:, materials: nil, controllers: {})
         @materials = materials
+        @controllers = controllers
         @settings = settings
         @logger = logger
         @engine = engine
@@ -42,6 +45,9 @@ module SuperMats
 
       def handle(type, payload)
         return @materials.handle(type, payload) if @materials && type.start_with?('materials:')
+
+        prefix, controller = @controllers.find { |p, _| type.start_with?(p) }
+        return controller.handle(type, payload) if prefix
 
         handler = HANDLERS[type]
         if handler

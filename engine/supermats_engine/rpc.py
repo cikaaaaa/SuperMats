@@ -77,6 +77,11 @@ class Server:
             result = method(params)
         except RpcError as exc:
             return _error(req_id, exc.code, exc.message, exc.data)
+        except handlers.USER_ERRORS as exc:
+            log.info("Method %s refused: %s", msg["method"], exc)
+            return _error(req_id, INVALID_PARAMS, str(exc))
+        except FileNotFoundError as exc:
+            return _error(req_id, INVALID_PARAMS, f"File not found: {exc.filename}")
         except Exception as exc:  # noqa: BLE001 - report every failure to the caller
             log.error("Method %s failed:\n%s", msg["method"], traceback.format_exc())
             return _error(req_id, INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")

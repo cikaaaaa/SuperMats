@@ -16,7 +16,7 @@ module SuperMats
         'engine' => {
           # Optional override, e.g. ["python", "-m", "supermats_engine"].
           'command' => nil,
-          'start_timeout_s' => 15,
+          'start_timeout_s' => 30,
           'request_timeout_s' => 120
         },
         'processing' => {

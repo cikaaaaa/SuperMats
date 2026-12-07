@@ -20,7 +20,13 @@ module SuperMats
       def url_for(material)
         key = key_for(material)
         path = @paths[key] ||= write(material, key)
-        path && "file:///#{path.tr('\\', '/')}?v=#{@version}"
+        path && "#{self.class.file_url(path)}?v=#{@version}"
+      end
+
+      # file:/// URL the panel can load (spaces and # escaped).
+      def self.file_url(path)
+        encoded = path.to_s.tr('\\', '/').gsub('%', '%25').gsub(' ', '%20').gsub('#', '%23')
+        encoded.start_with?('/') ? "file://#{encoded}" : "file:///#{encoded}"
       end
 
       # Forget one material (it changed) or all of them.
