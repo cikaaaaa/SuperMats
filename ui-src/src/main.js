@@ -6,6 +6,7 @@ import { initProcessing, setAiStatus, setDefaultQuality, setMaxPx } from './proc
 import { initLibrary, refreshLibrary } from './library-view.js';
 import { initPbr } from './pbr-view.js';
 import { initGenerator, openGenerator } from './generator-view.js';
+import { initSupplier, openSupplier } from './supplier-view.js';
 import { $ } from './dom.js';
 
 let settingOptions = {};
@@ -109,6 +110,8 @@ $('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
   () => initPbr(),
   () => initGenerator(toast, refreshLibrary),
   () => $('#mat-new').addEventListener('click', () => openGenerator()),
+  () => initSupplier(toast, refreshLibrary),
+  () => $('#mat-supplier').addEventListener('click', () => openSupplier()),
   () => applyTheme(),
 ].forEach((init) => {
   try { init(); } catch (err) { console.error('[SuperMats] init failed', err); }

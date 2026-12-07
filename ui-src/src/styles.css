@@ -272,3 +272,40 @@ input[type='number'] {
 .sm-kind.is-active { background: var(--sm-accent); border-color: var(--sm-accent); color: #fff; }
 .sm-colorfield input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--sm-border); border-radius: 4px; background: none; }
 .sm-field input[type=number] { width: 110px; }
+
+/* ----- Import from supplier ----- */
+.sm-sup { display: flex; flex-direction: column; gap: 8px; }
+.sm-grow { flex: 1; min-width: 0; }
+.sm-num { width: 80px; }
+.sm-error { color: var(--sm-bad); font-size: 12px; margin: 0; }
+.sm-sup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.sm-sup-card {
+  position: relative; display: flex; flex-direction: column; gap: 4px; padding: 4px; text-align: left;
+  border: 1px solid var(--sm-border); border-radius: 6px; background: var(--sm-surface); color: var(--sm-fg); cursor: pointer; font: inherit;
+}
+.sm-sup-card.is-active { border-color: var(--sm-accent); box-shadow: 0 0 0 1px var(--sm-accent); }
+.sm-sup-card img, .sm-sup-noimg { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: var(--sm-border); }
+.sm-sup-card input[type="checkbox"] { position: absolute; top: 8px; left: 8px; }
+.sm-sup-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
+.sm-sup-page { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--sm-border);
+  border-radius: 4px; background: var(--sm-surface); color: var(--sm-fg); cursor: pointer; }
+.sm-sup-page:hover { border-color: var(--sm-accent); }
+.sm-sup-page img { width: 100%; height: auto; }
+.sm-sup-frame { position: relative; line-height: 0; user-select: none; touch-action: none; cursor: crosshair; border: 1px solid var(--sm-border); }
+.sm-sup-frame > img { width: 100%; height: auto; pointer-events: none; }
+.sm-sup-box { position: absolute; border: 2px solid rgba(255, 255, 255, 0.75); outline: 1px solid rgba(0, 0, 0, 0.6); cursor: pointer; box-sizing: border-box; }
+.sm-sup-box:hover { border-color: #fff; }
+.sm-sup-box.is-active { border-color: var(--sm-accent); outline-color: #fff; cursor: move; }
+.sm-sup-box.is-corners { border-style: dashed; cursor: default; }
+.sm-sup-tick { position: absolute; top: 2px; left: 2px; margin: 0; }
+.sm-sup-handle { position: absolute; width: 10px; height: 10px; background: #fff; border: 1px solid #333; border-radius: 2px; }
+.sm-sup-handle--nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.sm-sup-handle--ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.sm-sup-handle--sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.sm-sup-handle--se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.sm-sup-corner { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--sm-accent);
+  border: 2px solid #fff; cursor: grab; touch-action: none; }
+.sm-sup-review { display: flex; flex-direction: column; gap: 6px; }
+.sm-sup-item { display: flex; gap: 8px; align-items: center; padding: 4px; border: 1px solid var(--sm-border); border-radius: 6px; }
+.sm-sup-item img { width: 56px; height: 56px; object-fit: cover; border-radius: 4px; }
+.sm-sup-item input[type="text"] { width: 100%; }

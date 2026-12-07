@@ -5,3 +5,5 @@ numpy>=1.26
 # Intel) and falls back to the processor; elsewhere the standard runtime.
 onnxruntime-directml>=1.24; sys_platform == "win32"
 onnxruntime>=1.24; sys_platform != "win32"
+# Supplier import (0.9.0): PDF catalogues. pdfium, Apache-2.0 / BSD-3-Clause.
+pypdfium2>=4.30

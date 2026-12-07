@@ -123,7 +123,8 @@ module SuperMats
       end
 
       def save_to_library(item, payload)
-        entry = item.except('id', 'px').merge('category' => payload['category'].to_s, 'tags' => payload['tags'].to_s)
+        entry = item.except('id', 'px').merge('category' => payload['category'].to_s,
+                                              'tags' => payload['tags'].to_s, 'source' => payload['source'].to_s)
         @engine.request('library.add', { root: @library_dir, item: entry }) do |_result, error|
           cleanup(item)
           if error

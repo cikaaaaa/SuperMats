@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.2 – Supplier import: keep real letters in codes (unreleased)
+
+- Code correction no longer turns real letters into digits (AB-1200 and MM5-8885 stay as they are); only letters that can only be a misread digit are corrected (AI-1108 → A1-1108).
+- Catalogue page headings keep their words apart (Solid Colour Classical).
+- The engine self-check now checks the codes it reads exactly.
+
+## 0.9.1 – Supplier import fixes (unreleased)
+
+- Codes read from catalogues are corrected for look-alike letters (AI-1108 → A1-1108, E3-960B → E3-9608), and names get their spaces back and G read as C fixed (CREYWHITBY → Grey Whitby, LIME CREEN → Lime Green).
+- List pages: codes are taken from product titles (Vera), and each product or collection has an Open link, so a collection opens as its own list instead of failing.
+- Product pages: site backgrounds are left out, room scenes are listed after the material pictures and get no real width, and a name that repeats the code is shortened (T5-7200-E Walnut Supreme → Walnut Supreme).
+
+## 0.9.0 – Import from supplier (unreleased)
+
+- Materials > From supplier…: bring in material pictures from three kinds of source.
+  - **Web page**: paste a supplier's address. A product list page (such as a Maica range) shows its products with pictures; tick the ones you want and SuperMats opens each product page for its full-size picture. A product page shows its pictures (largest first), name, code, sheet sizes, thickness and finish. Full-size originals are fetched instead of thumbnails where the site keeps them (Laravel media library, HikaShop, WordPress, Shopify names). When the picture shows a whole sheet (for example 1220 × 2440 px for a 2440 × 1220 mm sheet), its real width is set automatically.
+  - **PDF catalogue**: open a PDF, choose a page and SuperMats finds the swatches on it and reads the code and name printed under each one (built-in text reading, offline). Works on catalogues made of page pictures, like the Vera catalogue.
+  - **Picture or screenshot**: the same swatch finding on a screenshot, scan or photo.
+- Adjust any box (move, resize from the corners), draw a new one, or set four corners to straighten a photo of a sample taken at an angle. Small swatches are enlarged 4× with Local AI by default.
+- One swatch or picture opens in New material, filled in, with its live 3D preview. Several (ticked swatches, or several products) go to a review list: check names and real widths, then create them all in the model and/or library at once. The supplier and code are kept as library tags.
+- Only the page or file you choose is read; nothing is crawled.
+- New engine parts: pdfium (pypdfium2, Apache-2.0/BSD) for PDFs and PaddleOCR PP-OCRv3 text models (Apache-2.0) for reading labels; see engine/models/README.md.
+
 ## 0.8.1 – More natural wood and marble (unreleased)
 
 - Wood planks: flat-sawn grain with arched growth rings, long fibres and colour streaks, thin joints in a dark wood tone (no more black gaps); rings fade instead of aliasing where they get dense.
