@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSteps, canApply, defaultProcessState, defaultPbrState, pbrRequest, progressText, resultText, undoTitle } from '../src/processing.js';
+import { buildSteps, canApply, defaultProcessState, defaultPbrState, dragCrop, MIN_CROP_SIZE, pbrRequest, progressText, resultText, roundCrop, undoTitle } from '../src/processing.js';
 import { libraryCountText, librarySizeText, tagsText } from '../src/library.js';
 
 test('default state has nothing to apply', () => {
@@ -46,7 +46,7 @@ test('library text helpers', () => {
 });
 
 test('seamless step carries mode', () => {
-  const s = { ...defaultProcessState(), seamless: true };
+  const s = { ...defaultProcessState(), seamless: true, seamlessMode: 'organic' };
   assert.deepEqual(buildSteps(s), [{ op: 'seamless', blend: 25, mode: 'organic', seed: 1 }]);
 });
 
@@ -58,4 +58,31 @@ test('pbr request converts percentages and picks maps', () => {
   assert.equal(req.params.ao_strength, 0.5);
   assert.equal(req.metallic, 0.4);
   assert.equal(progressText(0.456, 'normal'), '46% · normal');
+});
+
+test('smart seamless sends lighting, spots and join offset', () => {
+  const s = { ...defaultProcessState(), seamless: true, offsetX: 50, spots: 30 };
+  const step = buildSteps(s).find((st) => st.op === 'seamless');
+  assert.deepEqual(step, { op: 'seamless', blend: 25, mode: 'smart', seed: 1, lighting: 60, spots: 30, offset_x: 0.5, offset_y: 0 });
+  const organic = buildSteps({ ...s, seamlessMode: 'organic' }).find((st) => st.op === 'seamless');
+  assert.equal(organic.offset_x, undefined);
+});
+
+test('avoid repeats replaces seamless (it tiles by itself)', () => {
+  const steps = buildSteps({ ...defaultProcessState(), seamless: true, noRepeat: true, noRepeatFactor: '3', seed: 9 });
+  assert.deepEqual(steps.map((st) => st.op), ['norepeat']);
+  assert.deepEqual(steps[0], { op: 'norepeat', factor: 3, seed: 9, lighting: 60, spots: 0 });
+  assert.equal(undoTitle({ ...defaultProcessState(), noRepeat: true }), 'Avoid Repeats');
+});
+
+test('crop box moves within the image and keeps a minimum size', () => {
+  const none = { left: 0, top: 0, right: 0, bottom: 0 };
+  assert.deepEqual(dragCrop(none, 'move', 10, 10), none, 'full image cannot move');
+  const c = dragCrop(none, 'se', -40, -30);
+  assert.deepEqual(c, { left: 0, top: 0, right: 40, bottom: 30 });
+  assert.deepEqual(dragCrop(c, 'move', 25, 50), { left: 25, top: 30, right: 15, bottom: 0 });
+  const tiny = dragCrop(c, 'nw', 90, 90);
+  assert.equal(100 - tiny.left - tiny.right, MIN_CROP_SIZE);
+  assert.equal(100 - tiny.top - tiny.bottom, MIN_CROP_SIZE);
+  assert.deepEqual(roundCrop({ left: 1.234, top: 0, right: 2.25, bottom: 0 }), { left: 1.2, top: 0, right: 2.3, bottom: 0 });
 });

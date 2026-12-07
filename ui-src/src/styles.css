@@ -183,7 +183,7 @@ input[type='number'] {
 .sm-compare figcaption { font-size: 11px; color: var(--sm-muted); }
 .sm-fieldset { border: 1px solid var(--sm-border); border-radius: 6px; padding: 6px 10px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .sm-fieldset legend { font-weight: 600; padding: 0 4px; }
-.sm-slider { display: grid; grid-template-columns: 78px 1fr 40px; align-items: center; gap: 6px; }
+.sm-slider { display: grid; grid-template-columns: 92px 1fr 40px; align-items: center; gap: 6px; }
 .sm-slider output { text-align: right; font-variant-numeric: tabular-nums; }
 .sm-crops { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sm-crop { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--sm-muted); }
@@ -236,3 +236,18 @@ input[type='number'] {
 .sm-pbr-grid figcaption { font-size: 11px; color: var(--sm-muted); }
 .sm-job { display: flex; align-items: center; gap: 8px; }
 .sm-job progress { flex: 1; height: 8px; accent-color: var(--sm-accent); }
+
+/* Crop box on the Before image */
+.sm-cropwrap { height: 150px; display: flex; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid var(--sm-border);
+  background: repeating-conic-gradient(var(--sm-surface) 0 25%, var(--sm-bg) 0 50%) 0 0 / 16px 16px; }
+.sm-cropframe { position: relative; display: inline-block; line-height: 0; max-width: 100%; }
+.sm-compare .sm-cropframe img { width: auto; height: auto; max-width: 100%; max-height: 148px; border: 0; border-radius: 0; background: none; object-fit: fill; }
+.sm-cropbox { position: absolute; border: 1px dashed rgba(255, 255, 255, 0.9); outline: 1px dashed rgba(0, 0, 0, 0.6); cursor: move; touch-action: none; }
+.sm-cropbox.is-active { box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45); border-style: solid; }
+.sm-cropwrap { overflow: hidden; }
+.sm-crophandle { position: absolute; width: 10px; height: 10px; background: #fff; border: 1px solid #333; border-radius: 2px; }
+.sm-crophandle--nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.sm-crophandle--ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.sm-crophandle--sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.sm-crophandle--se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.sm-sub { display: flex; flex-direction: column; gap: 6px; padding-left: 22px; }

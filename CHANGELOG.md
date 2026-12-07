@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 – Seamless for the whole material, crop box, no repeats (unreleased)
+
+- Smart seamless (new default): evens out light and colour drifts across the whole texture first, so repeats no longer show light and dark patches, then joins opposite edges along the least visible path through the pattern (min-error cut) with a soft two-band blend. No straight joins, no ghosting. "Move join" sliders choose where the join falls; "Calm spots" tones down stand-out marks. The older organic and straight blends are still available.
+- Crop box: drag a box on the Before image to choose the part of the photo that becomes the texture (move it or resize it from the corners); the 3×3 tiled preview follows.
+- Avoid repeats: builds a 1.5×, 2× or 3× larger seamless texture from rearranged pieces of the original (image quilting with min-error cuts, avoiding reusing the same piece), so the same marks don't repeat every tile. "New arrangement" gives another layout.
+- The material's real size now follows crop, seamless and no-repeat (for example 2× larger texture = 2× wider material), so the pattern keeps its real-world scale.
+
 ## 0.6.0 – M5 Local AI upscale (unreleased)
 
 - Local AI upscale: Real-ESRGAN (general x4 v3, BSD licence) runs inside the engine on this PC. Free, offline, nothing is uploaded. Uses the graphics card through DirectML (NVIDIA, AMD or Intel) and falls back to the processor.
