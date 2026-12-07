@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 – M3 basic processing and material library (unreleased)
+## 0.4.1 – M3 basic processing and material library (unreleased)
 
 - Process texture (offline, in the image engine): resize to 1K–8K, basic upscale 2×/4× (Lanczos + sharpening), brightness, contrast, saturation and hue, rotate, flip, crop, make seamless, randomize, and save as JPG (with quality) or PNG.
 - Live before/after preview with the resulting pixel size; results are capped at the "Maximum texture size" setting.
@@ -9,6 +9,7 @@
 - Library tab (SQLite + files in %APPDATA%\SuperMats\library): save materials from the model (texture, real-world size, colour, PBR maps), browse with thumbnails, search by name, category and tags, favourites, edit and delete.
 - Add a library material to any model (reuses it if already added, then picks the Paint Bucket), or paint the current selection with it.
 - Import a folder of textures; texture packs such as Wood_Color / Wood_NormalGL / Wood_Roughness become one PBR material.
+- Faster previews (reduced-size JPG decoding, cached), hue, sharpening and seamless; JPG saving fixed for detailed textures; timing of each step in the logs.
 - Fixes from M2 testing: the engine connection is handled on SketchUp's main thread, so a busy SketchUp (opening a model) no longer causes "did not start in time"; a closed old engine connection is no longer logged as an error; sizes show as "1000 mm" instead of "1000.0000 mm".
 
 ## 0.3.0 – M2 material detection and management (unreleased)
