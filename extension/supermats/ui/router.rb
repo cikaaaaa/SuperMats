@@ -12,6 +12,8 @@ module SuperMats
       EDITABLE_SETTINGS = {
         'processing.max_texture_px' => [1024, 2048, 4096, 8192],
         'processing.keep_originals' => [true, false],
+        'processing.quality' => %w[best basic local],
+        'ai.device' => %w[auto gpu cpu],
         'log_level' => %w[debug info warn error],
         'ui.theme' => %w[system light dark]
       }.freeze
@@ -39,6 +41,7 @@ module SuperMats
         'app:ready' => ->(r, _p) { r.send(:app_ready) },
         'settings:get' => ->(r, _p) { r.send(:send_settings) },
         'settings:set' => ->(r, p) { r.send(:set_setting, p['key'], p['value']) },
+        'ai:test' => ->(r, _p) { r.send(:test_local_ai) },
         'engine:check' => ->(r, _p) { r.send(:check_engine) },
         'engine:restart' => ->(r, _p) { r.send(:restart_engine) }
       }.freeze
@@ -100,10 +103,30 @@ module SuperMats
             @send.call('engine:status', { state: 'error', message: error })
           else
             @send.call('engine:status', running_status(result))
+            send_ai_status
           end
         end
       rescue Engine::Bridge::EngineError => e
         @send.call('engine:status', { state: 'error', message: e.message })
+      end
+
+      # Whether Local AI can run here (cheap: the model is not loaded).
+      def send_ai_status
+        @engine.request('capabilities', {}) do |result, error|
+          status = error ? { available: false, reason: error } : (result['local_ai'] || { available: false })
+          @send.call('ai:status', status)
+        end
+      end
+
+      # Loads the AI model and times a small upscale (Settings > Test).
+      def test_local_ai
+        device = @settings.get('ai.device') || 'auto'
+        @send.call('ai:status', { testing: true })
+        @engine.request('ai.test', { device: device }, timeout: 120) do |result, error|
+          status = error ? { available: false, ok: false, reason: error } : result
+          @logger.info("Local AI test: #{status.inspect}")
+          @send.call('ai:status', status.merge('tested' => true))
+        end
       end
 
       # An engine from an older install can still be running (or its files

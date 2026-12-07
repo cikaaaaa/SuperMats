@@ -13,13 +13,14 @@ import io
 import math
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
-from ..jobs import NO_JOB, Job
+from ..ai import local as local_ai
+from ..jobs import NO_JOB, Cancelled, Job
 
 # 16K x 16K: large enough for any texture we accept, small enough to refuse
 # "decompression bomb" files.
@@ -41,6 +42,9 @@ class Context:
     logical_size: tuple[int, int] = (0, 0)
     limited: bool = False
     job: Job = NO_JOB
+    span: tuple[float, float] = (0.0, 1.0)  # progress range of the current step
+    notes: list[str] = field(default_factory=list)  # told to the user afterwards
+    ai_used: str = ""  # "gpu" or "cpu" when Local AI ran
 
 
 # ---------------------------------------------------------------- files
@@ -212,14 +216,65 @@ def resize(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
     return img.resize(size, Image.Resampling.LANCZOS)
 
 
+UPSCALE_QUALITIES = ("basic", "auto", "ai")
+# Largest 4x AI result kept in memory before it is resized to the target.
+AI_MAX_PIXELS = 12288 * 12288
+
+
 def upscale(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
-    """Basic (non-AI) upscale: Lanczos resampling plus gentle sharpening."""
+    """Upscale. quality: "basic" (Lanczos + sharpening), "ai" (Local AI) or
+    "auto" (Local AI when it can run here, otherwise Basic)."""
     factor = _clamp(params.get("factor", 2), 1, 8)
     w, h = ctx.logical_size
     size = _limit((round(w * factor), round(h * factor)), ctx)
     ctx.logical_size = size
     if ctx.preview or size == img.size:
         return img
+    quality = str(params.get("quality") or "basic").lower()
+    if quality not in UPSCALE_QUALITIES:
+        raise StepError(f"Unknown upscale quality: {quality}")
+    if quality != "basic":
+        try:
+            return _ai_upscale(img, size, params, ctx)
+        except Cancelled:
+            raise
+        except local_ai.LocalAIUnavailable as exc:
+            reason = str(exc)
+        except Exception as exc:  # noqa: BLE001 - AI must never break processing
+            local_ai.log.exception("Local AI upscale failed")
+            reason = f"AI upscale failed ({exc.__class__.__name__})"
+        ctx.notes.append(f"{reason}. Used Basic upscale instead.")
+    return _basic_upscale(img, size, params)
+
+
+def _ai_upscale(img: Image.Image, size: tuple[int, int], params: dict, ctx: Context) -> Image.Image:
+    rgb, alpha = _split_alpha(img)
+    src = rgb.convert("RGB")
+    # Keep the 4x intermediate within memory; shrink the input if needed.
+    if src.width * src.height * 16 > AI_MAX_PIXELS:
+        shrink = math.sqrt(AI_MAX_PIXELS / (src.width * src.height * 16))
+        src = src.resize(
+            (max(1, int(src.width * shrink)), max(1, int(src.height * shrink))),
+            Image.Resampling.LANCZOS,
+        )
+    big = local_ai.upscale4x(
+        np.asarray(src),
+        device=str(params.get("device") or "auto"),
+        job=ctx.job,
+        span=ctx.span,
+        tileable=bool(params.get("tileable", True)),
+    )
+    out = Image.fromarray(big, "RGB")
+    del big
+    if out.size != size:
+        out = out.resize(size, Image.Resampling.LANCZOS)
+    ctx.ai_used = local_ai.current_device() or "ai"
+    if alpha is not None:
+        alpha = alpha.resize(size, Image.Resampling.LANCZOS)
+    return _join_alpha(out, alpha)
+
+
+def _basic_upscale(img: Image.Image, size: tuple[int, int], params: dict) -> Image.Image:
     rgb, alpha = _split_alpha(img)
     rgb = rgb.resize(size, Image.Resampling.LANCZOS)
     amount = _clamp(params.get("sharpen", 60), 0, 200) / 100.0
@@ -425,7 +480,8 @@ def apply_steps(
     for index, step in enumerate(steps):
         if not isinstance(step, dict) or step.get("op") not in STEPS:
             raise StepError(f"Unknown processing step: {step!r}")
-        ctx.job.progress(index / (len(steps) + 1), step["op"])
+        ctx.span = (index / (len(steps) + 1), (index + 1) / (len(steps) + 1))
+        ctx.job.progress(ctx.span[0], step["op"])
         img = STEPS[step["op"]](img, step, ctx)
         if not ctx.preview:
             ctx.logical_size = img.size

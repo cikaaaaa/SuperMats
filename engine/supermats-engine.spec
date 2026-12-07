@@ -12,8 +12,9 @@ a = Analysis(
     ['run_engine.py'],
     pathex=['.'],
     binaries=[],
-    datas=[],
-    hiddenimports=[],
+    # Local AI model (Real-ESRGAN, BSD-3-Clause; see models/README.md).
+    datas=[('models/*.onnx', 'models'), ('models/README.md', 'models')],
+    hiddenimports=['onnxruntime'],
     excludes=['tkinter', 'unittest', 'pydoc', 'test'],
     noarchive=False,
 )

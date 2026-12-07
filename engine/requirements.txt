@@ -1,3 +1,7 @@
-# Runtime dependencies of the image engine (pinned at the M3 build).
+# Runtime dependencies of the image engine.
 pillow>=10.4
 numpy>=1.26
+# Local AI (M5). DirectML drives any Windows graphics card (NVIDIA, AMD,
+# Intel) and falls back to the processor; elsewhere the standard runtime.
+onnxruntime-directml>=1.24; sys_platform == "win32"
+onnxruntime>=1.24; sys_platform != "win32"

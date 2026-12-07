@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 – M5 Local AI upscale (unreleased)
+
+- Local AI upscale: Real-ESRGAN (general x4 v3, BSD licence) runs inside the engine on this PC. Free, offline, nothing is uploaded. Uses the graphics card through DirectML (NVIDIA, AMD or Intel) and falls back to the processor.
+- Large textures are upscaled in overlapping tiles (no visible joins, 8K-safe, progress and Cancel between tiles); tileable textures stay seamless.
+- Quality choice per job (Best available, Local AI, Basic) and in Settings ("Best available" by default). If Local AI cannot run, SuperMats uses Basic and says so.
+- Settings: Local AI hardware (automatic, graphics card or processor), "Test Local AI" with load time and speed, Cloud AI shown as off (optional, later).
+- "Compare Basic and AI" shows both on a crop of the texture before applying.
+- Fixed: choosing "Resize to…" or "Upscale…" (and JPG quality) now shows their options straight away.
+
 ## 0.5.1 – Reopen fix (unreleased)
 
 - Closing and reopening the panel works again: a fresh panel window is built each time (a closed SketchUp dialog loses its links to Ruby, so the reopened panel stayed at "checking…" with 0 materials).

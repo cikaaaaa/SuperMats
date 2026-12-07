@@ -39,9 +39,35 @@ class TestRouter < Minitest::Test
 
   def test_app_ready_sends_info_settings_and_engine_status
     @router.handle_json('{"type":"app:ready"}')
-    assert_equal %w[app:info settings:data engine:status engine:status], types
+    assert_equal %w[app:info settings:data engine:status engine:status ai:status], types
     assert_equal 'running', last('engine:status')[:state]
     assert_equal 8192, last('settings:data')[:values]['processing.max_texture_px']
+  end
+
+  def test_ai_status_comes_from_capabilities
+    @engine.reply = [{ 'engine_version' => SuperMats::VERSION, 'local_ai' => { 'available' => true, 'gpu' => true } }, nil]
+    @router.handle_json('{"type":"app:ready"}')
+    assert_equal({ 'available' => true, 'gpu' => true }, last('ai:status'))
+  end
+
+  def test_local_ai_test_uses_device_setting
+    calls = []
+    @engine.define_singleton_method(:request) do |method, params = {}, timeout: nil, &blk|
+      calls << [method, params]
+      blk.call({ 'ok' => true, 'device' => 'gpu' }, nil)
+    end
+    @settings.set('ai.device', 'gpu')
+    @router.handle('ai:test', {})
+    assert_equal [['ai.test', { device: 'gpu' }]], calls
+    assert_equal({ 'ok' => true, 'device' => 'gpu', 'tested' => true }, last('ai:status'))
+  end
+
+  def test_quality_setting_accepts_known_values_only
+    @router.handle('settings:set', { 'key' => 'processing.quality', 'value' => 'local' })
+    assert_equal 'local', @settings.get('processing.quality')
+    @router.handle('settings:set', { 'key' => 'processing.quality', 'value' => 'cloud' })
+    assert_equal 'app:error', types.last
+    assert_equal 'local', @settings.get('processing.quality')
   end
 
   def test_setting_is_validated_and_saved
