@@ -9,6 +9,12 @@ module SuperMats
   require File.join(PLUGIN_ROOT, 'core', 'version_info')
   require File.join(PLUGIN_ROOT, 'licensing', 'licensing')
   require File.join(PLUGIN_ROOT, 'engine', 'bridge')
+  require File.join(PLUGIN_ROOT, 'materials', 'scanner')
+  require File.join(PLUGIN_ROOT, 'materials', 'manager')
+  require File.join(PLUGIN_ROOT, 'materials', 'texture_io')
+  require File.join(PLUGIN_ROOT, 'materials', 'thumbnails')
+  require File.join(PLUGIN_ROOT, 'materials', 'observers')
+  require File.join(PLUGIN_ROOT, 'ui', 'materials_controller')
   require File.join(PLUGIN_ROOT, 'ui', 'router')
   require File.join(PLUGIN_ROOT, 'ui', 'panel')
   require File.join(PLUGIN_ROOT, 'commands')
@@ -28,6 +34,7 @@ module SuperMats
                                      plugin_root: PLUGIN_ROOT)
         @logger.info("SuperMats #{VERSION} on #{Core::VersionInfo.summary}")
         Commands.install_menus
+        Materials::Observers.install
         @booted = true
       rescue StandardError => e
         # Never let a boot error break SketchUp itself.

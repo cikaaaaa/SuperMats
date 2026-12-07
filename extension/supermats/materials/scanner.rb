@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+module SuperMats
+  module Materials
+    # Reads the materials of a model and how often each one is used.
+    #
+    # Works on duck-typed objects (anything that responds to #material and,
+    # for faces, #back_material) so it can be unit-tested with fakes.
+    class Scanner
+      def initialize(model, thumbnails: nil, length_format: nil)
+        @model = model
+        @thumbnails = thumbnails
+        @length_format = length_format || method(:default_length)
+      end
+
+      # Array of hashes, one per material, sorted by name.
+      def scan
+        usage = usage_counts
+        @model.materials.map { |m| describe(m, usage[m] || 0) }
+              .sort_by { |h| h[:name].downcase }
+      end
+
+      # Material => number of entities that use it (faces count front and
+      # back separately; entities inside a component definition count once,
+      # however many copies of the component there are).
+      def usage_counts
+        counts = Hash.new(0)
+        each_entity do |e|
+          counts[e.material] += 1 if e.respond_to?(:material) && e.material
+          counts[e.back_material] += 1 if e.respond_to?(:back_material) && e.back_material
+        end
+        counts
+      end
+
+      # Yields every entity in the model and in every (non-image) definition.
+      def each_entity(&block)
+        @model.entities.each(&block) # rubocop:disable SketchupSuggestions/ModelEntities -- whole model on purpose
+        @model.definitions.each do |definition|
+          next if definition.respond_to?(:image?) && definition.image?
+
+          definition.entities.each(&block)
+        end
+      end
+
+      def describe(material, uses)
+        info = {
+          name: material.name,
+          display_name: material.display_name,
+          color: hex_color(material.color),
+          alpha: material.alpha.round(3),
+          uses: uses,
+          textured: !material.texture.nil?,
+          texture: texture_info(material.texture),
+          pbr: pbr?(material),
+          thumb: nil
+        }
+        info[:thumb] = @thumbnails.url_for(material) if @thumbnails
+        info
+      end
+
+      # Signature used to find duplicate materials: same colour, opacity and
+      # texture (file name and pixel size).
+      def self.signature(info)
+        tex = info[:texture]
+        [info[:color], info[:alpha], tex && tex[:file]&.downcase, tex && tex[:px]]
+      end
+
+      private
+
+      def texture_info(texture)
+        return nil unless texture
+
+        {
+          file: File.basename(texture.filename.to_s.tr('\\', '/')),
+          px: [texture.image_width, texture.image_height],
+          size: [texture.width.to_f, texture.height.to_f],
+          size_text: "#{@length_format.call(texture.width)} × #{@length_format.call(texture.height)}"
+        }
+      end
+
+      def pbr?(material)
+        %i[normal_texture roughness_texture metallic_texture ao_texture].any? do |m|
+          material.respond_to?(m) && !material.public_send(m).nil?
+        end
+      end
+
+      def hex_color(color)
+        format('#%<r>02x%<g>02x%<b>02x', r: color.red, g: color.green, b: color.blue)
+      end
+
+      # Inside SketchUp lengths format in the model's units ("1000mm").
+      def default_length(value)
+        value.respond_to?(:to_l) ? value.to_l.to_s : "#{value.to_f.round(2)}\""
+      end
+    end
+  end
+end

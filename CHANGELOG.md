@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 – M2 material detection and management (unreleased)
+
+- Materials tab: every material in the model with thumbnail, usage count, texture file, pixel size, real-world size and a PBR badge; search and sort (name, most used, unused first, largest texture).
+- Rename, duplicate, set texture size (in model units, keeps aspect ratio), select in model (including groups and components that contain it).
+- Merge: tick several materials and merge them into one, or use the duplicate finder (same colour, opacity and texture).
+- Purge unused materials.
+- Import an image as a new material; replace a material's texture while keeping its real-world width and UV mapping; export textures to a folder.
+- Every change is one undo step and is rolled back completely if it fails.
+- The list refreshes by itself when materials change in the model.
+
 ## 0.2.0 – M1 core and UI shell (unreleased)
 
 - SuperMats panel: a dockable window with Materials, Library and Settings tabs and an image engine status bar with a Restart button.

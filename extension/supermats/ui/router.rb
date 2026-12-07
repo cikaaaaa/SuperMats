@@ -16,7 +16,8 @@ module SuperMats
         'ui.theme' => %w[system light dark]
       }.freeze
 
-      def initialize(settings:, logger:, engine:, send_to_ui:)
+      def initialize(settings:, logger:, engine:, send_to_ui:, materials: nil)
+        @materials = materials
         @settings = settings
         @logger = logger
         @engine = engine
@@ -40,6 +41,8 @@ module SuperMats
       }.freeze
 
       def handle(type, payload)
+        return @materials.handle(type, payload) if @materials && type.start_with?('materials:')
+
         handler = HANDLERS[type]
         if handler
           handler.call(self, payload)
@@ -62,6 +65,7 @@ module SuperMats
                      pbr: Core::VersionInfo.supports?(:pbr_materials)
                    })
         send_settings
+        @materials&.do_list
         check_engine
       end
 

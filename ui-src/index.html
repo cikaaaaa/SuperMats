@@ -23,11 +23,33 @@
 
       <main class="sm-main">
         <section id="tab-materials" class="sm-page" role="tabpanel">
-          <div class="sm-empty">
-            <h2>Materials</h2>
-            <p>Find, rename, merge and replace the materials in your model.</p>
-            <p class="sm-muted">Coming in the next update (M2).</p>
+          <div class="sm-toolbar">
+            <input id="mat-search" type="search" placeholder="Search materials or texture files" aria-label="Search materials" />
+            <select id="mat-sort" aria-label="Sort">
+              <option value="name">Name</option>
+              <option value="uses">Most used</option>
+              <option value="unused">Unused first</option>
+              <option value="size">Largest texture</option>
+            </select>
           </div>
+          <div class="sm-toolbar sm-toolbar--actions">
+            <button type="button" class="sm-button" id="mat-import">Import texture…</button>
+            <button type="button" class="sm-button" id="mat-purge">Purge unused</button>
+            <button type="button" class="sm-button" id="mat-refresh" title="Refresh list">↻</button>
+          </div>
+          <p id="mat-summary" class="sm-muted sm-small"></p>
+          <div id="mat-duplicates" class="sm-banner" hidden></div>
+          <div id="mat-bulk" class="sm-bulk" hidden>
+            <span id="mat-bulk-count"></span>
+            <label>Merge into
+              <select id="mat-merge-target"></select>
+            </label>
+            <button type="button" class="sm-button" id="mat-merge">Merge</button>
+            <button type="button" class="sm-button" id="mat-export">Export textures…</button>
+            <button type="button" class="sm-link" id="mat-clear">Clear</button>
+          </div>
+          <ul id="mat-list" class="sm-list" aria-label="Materials in model"></ul>
+          <p id="mat-empty" class="sm-empty sm-muted" hidden>No materials match.</p>
         </section>
 
         <section id="tab-library" class="sm-page" role="tabpanel" hidden>
