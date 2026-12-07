@@ -136,6 +136,46 @@ class TestProcessingController < Minitest::Test
     assert_equal 1, @changes
   end
 
+  def test_upscale_gets_quality_from_setting_and_device
+    @settings.set('ai.device', 'cpu')
+    steps = [{ 'op' => 'upscale', 'factor' => 2 }, { 'op' => 'seamless' }]
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => steps })
+    sent = @engine.last[:params][:steps]
+    assert_equal({ 'op' => 'upscale', 'factor' => 2, 'quality' => 'auto', 'device' => 'cpu' }, sent[0])
+    assert_equal({ 'op' => 'seamless' }, sent[1])
+  end
+
+  def test_upscale_quality_chosen_in_panel_wins
+    @settings.set('processing.quality', 'local')
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [{ 'op' => 'upscale', 'quality' => 'basic' }] })
+    assert_equal 'basic', @engine.last[:params][:steps][0]['quality']
+  end
+
+  def test_basic_setting_maps_to_basic_upscale
+    @settings.set('processing.quality', 'basic')
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [{ 'op' => 'upscale' }] })
+    assert_equal 'basic', @engine.last[:params][:steps][0]['quality']
+  end
+
+  def test_done_message_mentions_local_ai_and_notes
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [{ 'op' => 'upscale' }] })
+    @engine.reply(0, { 'path' => @out, 'width' => 2048, 'height' => 2048, 'ai' => 'gpu', 'notes' => [] })
+    assert_match(/2048×2048 px with Local AI \(graphics card\)/, last('process:job')[:message])
+    @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [{ 'op' => 'upscale' }] })
+    @engine.reply(1, { 'path' => @out, 'width' => 1024, 'height' => 1024,
+                       'notes' => ['AI model file missing. Used Basic upscale instead.'] })
+    assert_match(/1024 px\. AI model file missing\. Used Basic upscale instead\./, last('process:job')[:message])
+  end
+
+  def test_ai_compare_sends_both_images
+    @controller.handle('process:ai_compare', { 'name' => 'Brick' })
+    assert_equal 'ai.compare', @engine.last[:method]
+    assert_equal 'auto', @engine.last[:params][:device]
+    @engine.reply(0, { 'basic' => 'data:a', 'ai' => 'data:b', 'device' => 'gpu' })
+    reply = last('process:ai_compare')
+    assert_equal ['Brick', 'data:b', 'gpu'], [reply[:name], reply[:ai], reply[:device]]
+  end
+
   def test_apply_twice_is_refused_while_busy
     @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [] })
     @controller.handle('process:apply', { 'name' => 'Brick', 'steps' => [] })

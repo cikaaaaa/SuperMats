@@ -1,8 +1,8 @@
 import './styles.css';
 import { on, send, callRuby } from './bridge.js';
-import { coerceValue, engineText, optionLabel, resolveTheme } from './state.js';
+import { aiText, coerceValue, engineText, optionLabel, QUALITY_FROM_SETTING, resolveTheme } from './state.js';
 import { initMaterials, renderMaterials } from './materials-view.js';
-import { initProcessing, setMaxPx } from './process-view.js';
+import { initProcessing, setAiStatus, setDefaultQuality, setMaxPx } from './process-view.js';
 import { initLibrary, refreshLibrary } from './library-view.js';
 import { initPbr } from './pbr-view.js';
 import { $ } from './dom.js';
@@ -67,13 +67,21 @@ on('settings:data', ({ values, options }) => {
     }
     if (key === 'ui.theme') { currentTheme = value; applyTheme(); }
     if (key === 'processing.max_texture_px') setMaxPx(value);
+    if (key === 'processing.quality') setDefaultQuality(QUALITY_FROM_SETTING[value]);
   });
+});
+
+on('ai:status', (status) => {
+  setAiStatus(status);
+  $('#ai-status').textContent = aiText(status);
+  $('#ai-test').disabled = Boolean(status.testing);
 });
 
 on('settings:saved', ({ key, value }) => {
   $('#settings-status').textContent = 'Saved.';
   if (key === 'ui.theme') { currentTheme = value; applyTheme(); }
   if (key === 'processing.max_texture_px') setMaxPx(value);
+  if (key === 'processing.quality') setDefaultQuality(QUALITY_FROM_SETTING[value]);
 });
 
 on('app:error', ({ message }) => toast(message));
@@ -88,6 +96,7 @@ $('#settings-form').addEventListener('change', (event) => {
 });
 
 $('#engine-restart').addEventListener('click', () => send('engine:restart'));
+$('#ai-test').addEventListener('click', () => send('ai:test'));
 $('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
 
 // Each part starts on its own: an error in one must never stop the panel

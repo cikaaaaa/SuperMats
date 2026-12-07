@@ -1,10 +1,13 @@
 import { on, send } from './bridge.js';
 import { $, button, el, openSheet } from './dom.js';
 import { buildSteps, canApply, defaultProcessState, progressText, resultText, SIZE_CHOICES, undoTitle } from './processing.js';
+import { aiText } from './state.js';
 
 // The processing sheet: one material, live before/after preview.
 let current = null; // { name, state, sheet, req, timer, preview }
 let maxPx = 8192;
+let defaultQuality = 'auto';
+let aiStatus = null;
 let reqCounter = 0;
 const busy = new Set();
 const progress = new Map(); // name -> { fraction, message }
@@ -19,6 +22,36 @@ export function progressOf(name) {
 
 export function setMaxPx(value) {
   maxPx = Number(value) || 8192;
+}
+
+// Upscale quality new sheets start with (from Settings).
+export function setDefaultQuality(value) {
+  defaultQuality = value || 'auto';
+}
+
+export function setAiStatus(status) {
+  aiStatus = status;
+}
+
+function newState() {
+  return { ...defaultProcessState(), upscaleQuality: defaultQuality };
+}
+
+function upscaleHint(s) {
+  if (s.upscaleQuality === 'basic') return `High-quality resampling and sharpening, up to ${maxPx} px.`;
+  return `${aiText(aiStatus)} Up to ${maxPx} px.`;
+}
+
+// Basic and Local AI side by side on a small crop (4x, actual pixels).
+function compareBox() {
+  const c = current.compare;
+  if (!c) return '';
+  if (c.loading) return el('p', { class: 'sm-small sm-muted' }, 'Comparing on a small crop…');
+  if (c.error) return el('p', { class: 'sm-small' }, c.error);
+  return el('div', { class: 'sm-compare sm-compare--zoom' },
+    el('figure', {}, el('img', { alt: 'Basic upscale', src: c.basic }), el('figcaption', {}, 'Basic')),
+    el('figure', {}, el('img', { alt: 'Local AI upscale', src: c.ai }),
+      el('figcaption', {}, c.device ? `Local AI (${c.device === 'gpu' ? 'graphics card' : 'processor'})` : 'Local AI not available')));
 }
 
 function slider(label, key, min, max, step = 1, suffix = '') {
@@ -36,7 +69,8 @@ function slider(label, key, min, max, step = 1, suffix = '') {
 function select(label, key, options) {
   const s = current.state;
   return el('label', { class: 'sm-inline' }, el('span', {}, label),
-    el('select', { onchange: (e) => { s[key] = e.target.value; changed(); } },
+    // Re-render: a choice can show or hide other controls (Factor, Quality…).
+    el('select', { onchange: (e) => { s[key] = e.target.value; render(); changed(); } },
       options.map(([value, text]) => el('option', { value, selected: String(s[key]) === String(value) }, text))));
 }
 
@@ -60,7 +94,7 @@ function section(title, ...children) {
 
 function render() {
   const s = current.state;
-  const sizeOptions = [['keep', 'Keep size'], ['resize', 'Resize to…'], ['upscale', 'Basic upscale…']];
+  const sizeOptions = [['keep', 'Keep size'], ['resize', 'Resize to…'], ['upscale', 'Upscale…']];
   const body = current.sheet.body;
   body.replaceChildren(
     el('div', { class: 'sm-compare' },
@@ -76,8 +110,11 @@ function render() {
       el('div', { class: 'sm-row sm-row--wrap' },
         select('', 'size', sizeOptions),
         s.size === 'resize' ? select('Longest side', 'resizeTo', SIZE_CHOICES.filter((n) => n <= maxPx).map((n) => [n, `${n} px`])) : '',
-        s.size === 'upscale' ? select('Factor', 'upscale', [[2, '2×'], [4, '4×']]) : ''),
-      s.size === 'upscale' ? el('p', { class: 'sm-small sm-muted' }, `High-quality resampling and sharpening, up to ${maxPx} px. AI upscaling comes later.`) : ''),
+        s.size === 'upscale' ? select('Factor', 'upscale', [[2, '2×'], [4, '4×']]) : '',
+        s.size === 'upscale' ? select('Quality', 'upscaleQuality', [['auto', 'Best available'], ['ai', 'Local AI'], ['basic', 'Basic']]) : ''),
+      s.size === 'upscale' ? el('p', { class: 'sm-small sm-muted' }, upscaleHint(s), ' ',
+        s.upscaleQuality !== 'basic' ? button('Compare Basic and AI', compare, { class: 'sm-link' }) : '') : '',
+      s.size === 'upscale' ? compareBox() : ''),
     section('Adjust',
       slider('Brightness', 'brightness', -100, 100),
       slider('Contrast', 'contrast', -100, 100),
@@ -108,7 +145,7 @@ function render() {
       el('span', { class: 'sm-inline' },
         button('Create variations', variations, { id: 'proc-vars' }),
         el('select', { id: 'proc-count', 'aria-label': 'Number of variations' }, [2, 3, 4, 6, 8].map((n) => el('option', { value: n, selected: n === 4 }, `${n}`)))),
-      button('Reset', () => { current.state = defaultProcessState(); render(); changed(); })));
+      button('Reset', () => { current.state = newState(); current.compare = null; render(); changed(); })));
 }
 
 // Progress bar and Cancel button while a job runs on this material.
@@ -140,6 +177,12 @@ function requestPreview() {
   send('process:preview', { name: current.name, steps: buildSteps(current.state), req: current.req });
 }
 
+function compare() {
+  current.compare = { loading: true };
+  render();
+  send('process:ai_compare', { name: current.name });
+}
+
 function apply() {
   const s = current.state;
   send('process:apply', { name: current.name, steps: buildSteps(s), format: s.format, quality: s.quality, title: undoTitle(s) });
@@ -153,7 +196,7 @@ function variations() {
 }
 
 export function openProcessing(name) {
-  current = { name, state: defaultProcessState(), sheet: openSheet(`Process: ${name}`, () => { current = null; }), preview: null };
+  current = { name, state: newState(), sheet: openSheet(`Process: ${name}`, () => { current = null; }), preview: null };
   render();
   requestPreview();
 }
@@ -174,6 +217,11 @@ export function initProcessing(toast, refreshList) {
     if (after.tagName === 'IMG') after.src = reply.after;
     else after.style.backgroundImage = `url("${reply.after}")`;
     $('#proc-result').textContent = resultText(reply, maxPx);
+  });
+  on('process:ai_compare', (reply) => {
+    if (!current || reply.name !== current.name || !current.compare) return;
+    current.compare = reply;
+    render();
   });
   on('process:progress', ({ name, fraction, message }) => {
     progress.set(name, { fraction, message });

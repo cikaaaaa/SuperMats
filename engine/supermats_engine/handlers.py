@@ -10,6 +10,7 @@ import time
 import uuid
 
 from . import __version__
+from .ai import local as local_ai
 from .jobs import NO_JOB, Job
 from .library import Library, LibraryError
 from .ops import imaging, pbr
@@ -47,6 +48,7 @@ def capabilities(_params: dict) -> dict:
         "library": True,
         "pbr_maps": list(pbr.MAP_KINDS),
         "providers": registry.available(),
+        "local_ai": local_ai.status(),
     }
 
 
@@ -101,6 +103,8 @@ def image_process(params: dict, job: Job = NO_JOB) -> dict:
         "bytes": os.path.getsize(path),
         "limited": ctx.limited,
         "seconds": round(time.monotonic() - started, 2),
+        "notes": ctx.notes,
+        "ai": ctx.ai_used or None,
     }
 
 
@@ -208,9 +212,58 @@ def library_import_folder(params: dict, job: Job = NO_JOB) -> dict:
     )
 
 
+# ------------------------------------------------------------------ local AI
+
+
+def ai_test(params: dict, job: Job = NO_JOB) -> dict:
+    """Loads the AI model and upscales a small test image; reports the speed."""
+    import numpy as np  # noqa: PLC0415
+
+    device = str(params.get("device") or "auto")
+    started = time.monotonic()
+    try:
+        local_ai.session(device)
+        loaded = time.monotonic()
+        sample = (np.random.default_rng(1).random((128, 128, 3)) * 255).astype("uint8")
+        local_ai.upscale4x(sample, device=device, job=job, tile=128)
+    except local_ai.LocalAIUnavailable as exc:
+        return {**local_ai.status(), "ok": False, "reason": str(exc)}
+    done = time.monotonic()
+    return {
+        **local_ai.status(),
+        "ok": True,
+        "load_seconds": round(loaded - started, 2),
+        "tile_seconds": round(done - loaded, 3),
+    }
+
+
+def ai_compare(params: dict, job: Job = NO_JOB) -> dict:
+    """Basic vs Local AI on a small crop of the texture, both 4x, for the panel."""
+    src = _source(params)
+    side = int(imaging._clamp(params.get("crop", 128), 32, 256))
+    img = imaging.open_image(src).convert("RGB")
+    cx, cy = img.width // 2, img.height // 2
+    crop = img.crop((cx - side // 2, cy - side // 2, cx + side // 2, cy + side // 2))
+    size = (crop.width * 4, crop.height * 4)
+    basic = imaging.upscale(
+        crop, {"factor": 4, "quality": "basic"}, imaging.Context(logical_size=crop.size)
+    )
+    ctx = imaging.Context(logical_size=crop.size, job=job)
+    ai = imaging.upscale(crop, {"factor": 4, "quality": "ai", "tileable": False}, ctx)
+    return {
+        "basic": imaging.data_url(basic),
+        "ai": imaging.data_url(ai),
+        "size": list(size),
+        "device": ctx.ai_used or None,
+        "notes": ctx.notes,
+    }
+
+
 METHODS = {
     "ping": ping,
     "capabilities": capabilities,
+    "ai.test": ai_test,
+    "ai.compare": ai_compare,
     "image.info": image_info,
     "image.process": image_process,
     "image.preview": image_preview,
@@ -226,7 +279,13 @@ METHODS = {
 
 # Methods that run on a worker thread with progress and cancel; they take
 # (params, job).
-JOB_METHODS = {"image.process", "library.import_folder", "pbr.generate"}
+JOB_METHODS = {
+    "image.process",
+    "library.import_folder",
+    "pbr.generate",
+    "ai.test",
+    "ai.compare",
+}
 
 # Errors whose message is meant for the user (no stack trace in the log).
 USER_ERRORS = (UserError, LibraryError, imaging.StepError, *_IMAGE_ERRORS)

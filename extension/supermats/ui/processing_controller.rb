@@ -10,7 +10,10 @@ module SuperMats
       include MaterialJobs
       include PbrActions
 
-      ACTIONS = %w[preview apply revert variations scatter cancel pbr_preview pbr_apply pbr_remove pbr_export].freeze
+      ACTIONS = %w[preview apply revert variations scatter cancel ai_compare
+                   pbr_preview pbr_apply pbr_remove pbr_export].freeze
+      # processing.quality setting -> engine upscale quality.
+      UPSCALE_QUALITY = { 'best' => 'auto', 'local' => 'ai', 'basic' => 'basic' }.freeze
       MAX_VARIATIONS = 8
       PROCESS_TIMEOUT_S = 600
 
@@ -85,8 +88,7 @@ module SuperMats
         start_job(name)
         process(proc_obj, name, payload['steps'], payload) do |result|
           proc_obj.apply(name, result['path'], title: payload['title'] || 'Process Texture')
-          note = result['limited'] ? " (limited to #{max_px} px)" : ''
-          finish_job(name, "#{name}: new texture #{result['width']}×#{result['height']} px#{note}")
+          finish_job(name, applied_message(name, result))
         end
       end
 
@@ -143,6 +145,17 @@ module SuperMats
         end
       end
 
+      # Basic vs Local AI on a small crop of the texture, side by side.
+      def do_ai_compare(payload)
+        name = payload['name'].to_s
+        params = { src: source_for(name, processing), crop: 128, device: ai_device }
+        @engine.request('ai.compare', params, timeout: 120) do |result, error|
+          reply = { name: name }
+          reply = error ? reply.merge(error: error) : reply.merge(result.transform_keys(&:to_sym))
+          @send.call('process:ai_compare', reply)
+        end
+      end
+
       def do_cancel(payload)
         cancel_job(payload['name'].to_s)
       end
@@ -163,7 +176,7 @@ module SuperMats
       def process(proc_obj, name, steps, payload, &on_result)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         params = { src: proc_obj.export_source(name), out_dir: proc_obj.processed_dir, name: name,
-                   steps: steps, format: payload['format'] || 'auto',
+                   steps: prepare_steps(steps), format: payload['format'] || 'auto',
                    quality: payload['quality'] || 90, max_px: max_px }
         engine_job(name, 'image.process', params, cleanup: params[:src]) do |result|
           on_result.call(result)
@@ -173,6 +186,31 @@ module SuperMats
 
       def changed
         @on_change&.call
+      end
+
+      # Upscale steps get the quality (a choice in the panel, else the
+      # setting) and the Local AI device from Settings.
+      def prepare_steps(steps)
+        return steps unless steps.is_a?(Array)
+
+        steps.map do |step|
+          next step unless step.is_a?(Hash) && step['op'] == 'upscale'
+
+          quality = step['quality'] || UPSCALE_QUALITY[@settings.get('processing.quality')] || 'auto'
+          step.merge('quality' => quality, 'device' => ai_device)
+        end
+      end
+
+      def ai_device
+        @settings.get('ai.device') || 'auto'
+      end
+
+      def applied_message(name, result)
+        text = "#{name}: new texture #{result['width']}×#{result['height']} px"
+        text += " (limited to #{max_px} px)" if result['limited']
+        text += result['ai'] == 'gpu' ? ' with Local AI (graphics card)' : ' with Local AI (processor)' if result['ai']
+        notes = Array(result['notes'])
+        notes.empty? ? text : "#{text}. #{notes.join(' ')}"
       end
 
       def delete_quietly(path)

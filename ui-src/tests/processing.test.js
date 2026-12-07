@@ -15,6 +15,8 @@ test('builds steps in order', () => {
   const s = { ...defaultProcessState(), size: 'upscale', upscale: 4, seamless: true, brightness: '10', rotate: '90', crop: { left: 10, top: 0, right: 10, bottom: 0 } };
   const ops = buildSteps(s).map((x) => x.op);
   assert.deepEqual(ops, ['crop', 'rotate', 'upscale', 'seamless', 'adjust']);
+  assert.deepEqual(buildSteps(s)[2], { op: 'upscale', factor: 4, quality: 'auto' });
+  assert.equal(buildSteps({ ...s, upscaleQuality: 'basic' })[2].quality, 'basic');
   const crop = buildSteps(s)[0];
   assert.equal(crop.left, 0.1);
   assert.equal(crop.right, 0.9);

@@ -22,9 +22,15 @@ module SuperMats
         },
         'processing' => {
           'max_texture_px' => 8192,
-          'keep_originals' => true
+          'keep_originals' => true,
+          # best: Local AI when this PC can run it, otherwise Basic.
+          # basic | local | cloud (cloud is not available yet).
+          'quality' => 'best'
         },
         'ai' => {
+          # Local AI hardware: auto (graphics card if usable) | gpu | cpu.
+          'device' => 'auto',
+          # Cloud AI (optional, later). Never used unless switched on.
           'enabled' => false,
           'provider' => 'none',
           'monthly_budget_usd' => 0

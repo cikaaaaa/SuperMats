@@ -7,6 +7,7 @@ export function defaultProcessState() {
     size: 'keep', // keep | resize | upscale
     resizeTo: 2048,
     upscale: 2,
+    upscaleQuality: 'auto', // auto (best available) | ai | basic
     brightness: 0,
     contrast: 0,
     saturation: 0,
@@ -39,7 +40,7 @@ export function buildSteps(s) {
   if (s.flipH) steps.push({ op: 'flip', direction: 'horizontal' });
   if (s.flipV) steps.push({ op: 'flip', direction: 'vertical' });
   if (s.size === 'resize') steps.push({ op: 'resize', max_side: num(s.resizeTo) });
-  if (s.size === 'upscale') steps.push({ op: 'upscale', factor: num(s.upscale) });
+  if (s.size === 'upscale') steps.push({ op: 'upscale', factor: num(s.upscale), quality: s.upscaleQuality || 'auto' });
   if (s.seamless) steps.push({ op: 'seamless', blend: num(s.blend), mode: s.seamlessMode || 'blend', seed: num(s.seed) || 1 });
   const adjust = { brightness: num(s.brightness), contrast: num(s.contrast), saturation: num(s.saturation), hue: num(s.hue) };
   if (Object.values(adjust).some(Boolean)) steps.push({ op: 'adjust', ...adjust });

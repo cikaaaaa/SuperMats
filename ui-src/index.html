@@ -95,6 +95,27 @@
               <input type="checkbox" name="processing.keep_originals" />
               <span>Keep original textures when processing</span>
             </label>
+            <fieldset class="sm-fieldset">
+              <legend>AI</legend>
+              <label class="sm-field">
+                <span>Processing quality</span>
+                <select name="processing.quality"></select>
+                <small class="sm-muted">Used for upscaling. Local AI runs on this PC: free, offline, nothing is uploaded.</small>
+              </label>
+              <label class="sm-field">
+                <span>Local AI runs on</span>
+                <select name="ai.device"></select>
+              </label>
+              <label class="sm-field">
+                <span>Cloud AI</span>
+                <select disabled><option>Off (coming later, optional)</option></select>
+                <small class="sm-muted">Never used unless you switch it on.</small>
+              </label>
+              <p class="sm-row sm-row--wrap">
+                <button type="button" id="ai-test" class="sm-button sm-button--small">Test Local AI</button>
+                <span id="ai-status" class="sm-small sm-muted" aria-live="polite">Local AI: checking…</span>
+              </p>
+            </fieldset>
             <label class="sm-field">
               <span>Theme</span>
               <select name="ui.theme"></select>

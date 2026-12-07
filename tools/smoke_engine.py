@@ -49,15 +49,30 @@ def main() -> int:
         writer = conn.makefile("w", encoding="utf-8")
         hello = json.loads(reader.readline())
         print("hello token matches:", hello.get("token") == token)
-        writer.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
-                     '{"jsonrpc":"2.0","id":2,"method":"shutdown"}\n')
+        writer.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
         writer.flush()
         ping = reader.readline().strip()
         print("ping reply:", ping)
+        # Local AI: load the bundled model and upscale a test tile (GPU if usable).
+        conn.settimeout(120)
+        writer.write('{"jsonrpc":"2.0","id":2,"method":"ai.test","params":{"device":"auto"}}\n')
+        writer.flush()
+        ai = {}
+        while True:
+            msg = json.loads(reader.readline())
+            if msg.get("id") == 2:
+                ai = msg.get("result") or msg
+                break
+        print("local AI:", json.dumps(ai))
+        writer.write('{"jsonrpc":"2.0","id":3,"method":"shutdown"}\n')
+        writer.flush()
         code = proc.wait(timeout=30)
         print("exit code:", code)
         pong = json.loads(ping)["result"]["pong"] is True
-        ok = hello.get("token") == token and pong and code == 0
+        ai_ok = ai.get("ok") is True
+        if not ai_ok:
+            print("WARNING: Local AI did not run:", ai.get("reason"))
+        ok = hello.get("token") == token and pong and code == 0 and ai_ok
     except Exception as exc:  # noqa: BLE001
         print("error:", repr(exc))
     finally:
