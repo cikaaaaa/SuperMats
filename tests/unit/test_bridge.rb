@@ -62,3 +62,27 @@ class TestBridge < Minitest::Test
     ENV['SUPERMATS_ENGINE_CMD'] = old if old
   end
 end
+
+class TestBridgePathWithSpaces < Minitest::Test
+  # The bundled engine lives under ".../SketchUp 2026/..."; a one-element
+  # command with a space must not be split by the shell.
+  def test_engine_path_with_spaces_starts
+    Dir.mktmpdir do |root|
+      dir = File.join(root, 'SketchUp 2026', 'bin')
+      FileUtils.mkdir_p(dir)
+      exe = File.join(dir, 'engine launcher')
+      File.write(exe, "#!/bin/sh\nexec #{python_cmd} -m supermats_engine\n")
+      File.chmod(0o755, exe)
+      logger = SuperMats::Core::Logger.new(root)
+      settings = SuperMats::Core::Settings.new(File.join(root, 's.json'))
+      settings.set('engine.command', [exe])
+      old = ENV['PYTHONPATH']
+      ENV['PYTHONPATH'] = ENGINE_DIR
+      bridge = SuperMats::Engine::Bridge.new(settings: settings, logger: logger, plugin_root: root)
+      assert_equal true, bridge.request_sync('ping')['pong']
+    ensure
+      bridge&.stop
+      ENV['PYTHONPATH'] = old
+    end
+  end
+end

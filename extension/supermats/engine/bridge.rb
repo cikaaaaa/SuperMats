@@ -112,7 +112,9 @@ module SuperMats
 
         cmd = command
         @logger.info("Starting engine: #{cmd.join(' ')}")
-        @stdin, stdout, stderr, @wait_thread = Open3.popen3(*cmd)
+        # [program, argv0] form: run the program directly, never through a
+        # shell, so paths with spaces (".../SketchUp 2026/...") work.
+        @stdin, stdout, stderr, @wait_thread = Open3.popen3([cmd.first, cmd.first], *cmd.drop(1))
         @stdin.sync = true
         @stdin.set_encoding('UTF-8')
         stdout.set_encoding('UTF-8')
