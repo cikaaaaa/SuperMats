@@ -40,6 +40,9 @@ jobs:
       - name: Build UI
         run: rake ui:build
 
+      - name: UI tests
+        run: npm test --prefix ui-src
+
       - name: Build engine executable
         run: rake engine:build
 

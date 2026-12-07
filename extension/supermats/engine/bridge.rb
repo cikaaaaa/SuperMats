@@ -42,6 +42,11 @@ module SuperMats
         @pid = nil
       end
 
+      # Lets the user try again after repeated crashes (panel "Restart").
+      def reset_restarts
+        @restarts = 0
+      end
+
       def running?
         !@wait_thread.nil? && @wait_thread.alive?
       end
@@ -249,15 +254,15 @@ module SuperMats
       end
 
       def start_timer
-        return unless @timer.nil? && defined?(UI) && UI.respond_to?(:start_timer)
+        return unless @timer.nil? && defined?(::UI) && ::UI.respond_to?(:start_timer)
 
-        @timer = UI.start_timer(POLL_INTERVAL_S, true) { poll }
+        @timer = ::UI.start_timer(POLL_INTERVAL_S, true) { poll }
       end
 
       def stop_timer
         return if @timer.nil?
 
-        UI.stop_timer(@timer) if defined?(UI) && UI.respond_to?(:stop_timer)
+        ::UI.stop_timer(@timer) if defined?(::UI) && ::UI.respond_to?(:stop_timer)
         @timer = nil
       end
 

@@ -1,9 +1,87 @@
 import './styles.css';
-import { on, send } from './bridge.js';
+import { on, send, callRuby } from './bridge.js';
+import { coerceValue, engineText, optionLabel, resolveTheme } from './state.js';
 
-on('app:info', ({ version, engine }) => {
-  document.getElementById('version').textContent = `v${version}`;
-  document.getElementById('engine-status').textContent = engine;
+const $ = (sel) => document.querySelector(sel);
+let settingOptions = {};
+
+// ----- Tabs -----
+document.querySelectorAll('.sm-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.sm-tab').forEach((t) => {
+      const active = t === tab;
+      t.classList.toggle('is-active', active);
+      t.setAttribute('aria-selected', String(active));
+      $(`#tab-${t.dataset.tab}`).hidden = !active;
+    });
+  });
 });
 
+// ----- Toast -----
+let toastTimer;
+function toast(message) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+
+// ----- Theme -----
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let currentTheme = 'system';
+function applyTheme() {
+  document.documentElement.dataset.theme = resolveTheme(currentTheme, darkQuery.matches);
+}
+darkQuery.addEventListener('change', applyTheme);
+
+// ----- Messages from Ruby -----
+on('app:info', ({ version, sketchup, ruby, pbr }) => {
+  $('#version').textContent = `v${version}`;
+  $('#about-text').textContent =
+    `SuperMats ${version} · SketchUp ${sketchup} · Ruby ${ruby} · PBR materials: ${pbr ? 'yes' : 'no (SketchUp 2025+)'}`;
+});
+
+on('engine:status', (status) => {
+  $('#engine-status').textContent = engineText(status);
+  $('#engine-dot').dataset.state = status.state;
+  $('#engine-restart').disabled = status.state === 'starting';
+});
+
+on('settings:data', ({ values, options }) => {
+  settingOptions = options;
+  const form = $('#settings-form');
+  Object.entries(values).forEach(([key, value]) => {
+    const field = form.elements.namedItem(key);
+    if (!field) return;
+    if (field.type === 'checkbox') {
+      field.checked = Boolean(value);
+    } else {
+      field.replaceChildren(...options[key].map((opt) => new Option(optionLabel(key, opt), String(opt))));
+      field.value = String(value);
+    }
+    if (key === 'ui.theme') { currentTheme = value; applyTheme(); }
+  });
+});
+
+on('settings:saved', ({ key, value }) => {
+  $('#settings-status').textContent = 'Saved.';
+  if (key === 'ui.theme') { currentTheme = value; applyTheme(); }
+});
+
+on('app:error', ({ message }) => toast(message));
+
+// ----- User actions -----
+$('#settings-form').addEventListener('change', (event) => {
+  const field = event.target;
+  const key = field.name;
+  const value = field.type === 'checkbox' ? field.checked : coerceValue(settingOptions[key] || [], field.value);
+  $('#settings-status').textContent = 'Saving…';
+  send('settings:set', { key, value });
+});
+
+$('#engine-restart').addEventListener('click', () => send('engine:restart'));
+$('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
+
+applyTheme();
 send('app:ready');

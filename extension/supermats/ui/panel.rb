@@ -1,0 +1,62 @@
+# frozen_string_literal: true
+
+require 'json'
+
+module SuperMats
+  module UI
+    # The main SuperMats window (an HtmlDialog). One instance per session;
+    # opening it again brings the existing window to the front.
+    module Panel
+      PREFERENCES_KEY = 'SuperMats_MainPanel'
+
+      class << self
+        def show
+          if @dialog&.visible?
+            @dialog.bring_to_front
+            return
+          end
+          @dialog ||= create_dialog
+          @dialog.show
+        end
+
+        def visible?
+          @dialog&.visible? || false
+        end
+
+        def toggle
+          visible? ? @dialog.close : show
+        end
+
+        # Sends a message to the dialog (no-op when it is closed).
+        def send_message(type, payload = {})
+          return unless @dialog&.visible?
+
+          json = JSON.generate(type: type, payload: payload)
+          @dialog.execute_script("window.SuperMats && window.SuperMats.receive(#{json})")
+        end
+
+        private
+
+        def create_dialog
+          dialog = ::UI::HtmlDialog.new(
+            dialog_title: SuperMats::PLUGIN_NAME,
+            preferences_key: PREFERENCES_KEY,
+            scrollable: true,
+            resizable: true,
+            width: 420,
+            height: 640,
+            min_width: 320,
+            min_height: 400,
+            style: ::UI::HtmlDialog::STYLE_DIALOG
+          )
+          dialog.set_file(File.join(SuperMats::PLUGIN_ROOT, 'html', 'index.html'))
+          router = Router.new(settings: App.settings, logger: App.logger, engine: App.engine,
+                              send_to_ui: method(:send_message))
+          dialog.add_action_callback('message') { |_ctx, json| router.handle_json(json) }
+          dialog.add_action_callback('openLogFolder') { |_ctx| Commands.open_folder(Core::Platform.log_dir) }
+          dialog
+        end
+      end
+    end
+  end
+end

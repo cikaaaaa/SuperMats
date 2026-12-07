@@ -10,7 +10,7 @@ module FakeSketchUp
 
   class Menu
     def add_submenu(_name) = self
-    def add_item(name, &) = MENU_ITEMS << name
+    def add_item(item, &) = MENU_ITEMS << (item.respond_to?(:menu_text) ? item.menu_text : item)
     def add_separator; end
   end
 end
@@ -34,8 +34,30 @@ module Sketchup
   def self.register_extension(ext, _load) = FakeSketchUp::REGISTERED << ext
 end
 
+MF_CHECKED = 8
+MF_UNCHECKED = 0
+
 module UI
   def self.menu(_name) = FakeSketchUp::Menu.new
+
+  class Command
+    attr_accessor :small_icon, :large_icon, :tooltip, :status_bar_text
+    attr_reader :menu_text
+
+    def initialize(text, &block)
+      @menu_text = text
+      @block = block
+    end
+
+    def set_validation_proc(&) = nil
+  end
+
+  class Toolbar
+    ITEMS = []
+    def initialize(_name); end
+    def add_item(cmd) = ITEMS << cmd
+    def restore; end
+  end
 end
 
 class TestBoot < Minitest::Test
@@ -49,9 +71,12 @@ class TestBoot < Minitest::Test
       assert_equal 'SuperMats', ext.name
       require "#{ext.path}.rb"
       assert_includes FakeSketchUp::MENU_ITEMS, 'Check Image Engine'
+      assert_includes FakeSketchUp::MENU_ITEMS, 'SuperMats Panel'
+      assert_equal 'SuperMats Panel', UI::Toolbar::ITEMS.last.menu_text
+      assert File.exist?(UI::Toolbar::ITEMS.last.small_icon)
       refute_nil SuperMats::App.settings
       assert SuperMats::Core::VersionInfo.supports?(:pbr_materials)
-      assert_includes File.read(SuperMats::App.logger.path), 'SuperMats 0.1.0 on SketchUp 2025'
+      assert_includes File.read(SuperMats::App.logger.path), 'SuperMats 0.2.0 on SketchUp 2025'
     ensure
       ENV.delete('SUPERMATS_HOME')
     end
