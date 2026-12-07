@@ -47,6 +47,11 @@ def test_notification_has_no_reply(server):
     assert call(server, {"jsonrpc": "2.0", "method": "ping"}) is None
 
 
+def test_leading_bom_is_ignored(server):
+    reply = server.handle_line('\ufeff{"jsonrpc":"2.0","id":9,"method":"ping"}')
+    assert reply["result"]["pong"] is True
+
+
 def test_blank_line_ignored(server):
     assert server.handle_line("   \n") is None
 

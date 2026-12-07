@@ -47,7 +47,8 @@ class Server:
         return {"ok": True}
 
     def handle_line(self, line: str) -> dict | None:
-        line = line.strip()
+        # Some tools (e.g. Windows PowerShell) prefix piped text with a BOM.
+        line = line.lstrip("\ufeff").strip()
         if not line:
             return None
         try:
