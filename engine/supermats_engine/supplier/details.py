@@ -27,15 +27,83 @@ def is_code(text: str) -> bool:
     return bool(_CODE.match(text.strip().upper().replace(" ", "")))
 
 
+_LETTER_AS_DIGIT = str.maketrans(
+    {"I": "1", "L": "1", "T": "1", "Z": "2", "S": "5", "O": "0", "B": "8", "G": "6", "Q": "0"}
+)
+
+
 def tidy_code(text: str) -> str:
-    """'e3:960b.vb' -> 'E3-960B-VB': text readers often mistake a dash for a dot or colon."""
-    return re.sub(r"[.:]", "-", text.strip().upper().replace(" ", ""))
+    """'e3:960b.vb' -> 'E3-9608-VB'.
+
+    Text readers often mistake a dash for a dot or colon, and digits for
+    look-alike letters (1/I/L/T, 2/Z, 5/S, 0/O, 8/B). Groups that are mostly
+    digits, and the digit after a leading letter (A1, E3, B2), are corrected;
+    letter suffixes such as VB stay as they are.
+    """
+    code = re.sub(r"[.:]", "-", text.strip().upper().replace(" ", ""))
+    groups = code.split("-")
+    fixed = []
+    for i, g in enumerate(groups):
+        digits = sum(c.isdigit() for c in g)
+        if i == 0 and len(g) == 2 and g[0].isalpha() and len(groups) > 1:
+            g = g[0] + g[1].translate(_LETTER_AS_DIGIT)
+        elif digits and digits * 2 >= len(g) and len(g) >= 3:
+            g = g.translate(_LETTER_AS_DIGIT)
+        fixed.append(g)
+    return "-".join(fixed)
+
+
+# Words seen in material names, used to put back spaces the text reader
+# drops ("NATURALWHITBY") and to fix G read as C ("CREY" -> "GREY").
+_WORDS = set(
+    """
+    natural white whitby grey gray green blue black red yellow orange pink rose deep dark light pale
+    navy apple lime canary vibrant oriental spruce turquoise caribbean opal cassis chocolate cocoa
+    graphite nickel brown beige cream ivory sand stone marble granite slate concrete cement terrazzo
+    oak walnut teak ash maple cherry beech wenga wenge pine birch elm cedar zebra
+    palissandro rosewood
+    bamboo fineline striped strand sherwood primeval antique virginia mocca mocha
+    firwood flower trendy
+    almond coimbra classic plank wood grain brush brushed matt matte gloss silk satin metal metallic
+    steel silver gold copper bronze mirror linen fabric leather weave pattern premium soft royal
+    supreme nature jamaica smoked rustic vintage arctic golden brooklyn austin canadian modern pure
+    woodgrain finland coral irmak livia baris nuray amabel cripus
+    """.split()
+)
+
+
+def _split_word(word: str, depth: int = 0) -> list[str]:
+    low = word.lower()
+    if low in _WORDS or len(low) < 6 or depth > 3:
+        return [word]
+    best = None
+    for i in range(3, len(low) - 2):
+        head, tail = low[:i], low[i:]
+        if head in _WORDS or tail in _WORDS:
+            if head in _WORDS:
+                parts = [word[:i], *_split_word(word[i:], depth + 1)]
+            else:
+                parts = [*_split_word(word[:i], depth + 1), word[i:]]
+            known = sum(len(p) for p in parts if p.lower() in _WORDS)
+            if best is None or known > best[0]:
+                best = (known, parts)
+    return best[1] if best else [word]
+
+
+def _fix_word(word: str) -> str:
+    low = word.lower()
+    if low not in _WORDS and low[:1] == "c" and "g" + low[1:] in _WORDS:
+        return ("G" if word[0].isupper() else "g") + word[1:]
+    return word
 
 
 def tidy_name(text: str) -> str:
-    """'BAMBOO STRIPED' -> 'Bamboo Striped'; mixed case is left alone."""
+    """'BAMBOOSTRIPED' -> 'Bamboo Striped'; mixed case is left alone."""
     text = re.sub(r"\s+", " ", text).strip(" -·•|")
-    return text.title() if text.isupper() else text
+    if not text.isupper():
+        return text
+    words = [_fix_word(p) for w in text.split(" ") for p in _split_word(_fix_word(w))]
+    return " ".join(words).title()
 
 
 def sizes_mm(text: str) -> list[tuple[float, float]]:

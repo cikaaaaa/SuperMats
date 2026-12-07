@@ -46,9 +46,12 @@ MIN_SIDE_PX = 120  # smaller pictures are icons
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp")
 _SKIP_WORDS = re.compile(
     r"logo|icon|sprite|favicon|avatar|placeholder|loading|spinner|banner|flag|payment|"
-    r"share|social|facebook|twitter|instagram|pinterest|whatsapp|youtube|og-cover|blank\.",
+    r"share|social|facebook|twitter|instagram|pinterest|whatsapp|youtube|og-cover|blank\.|"
+    r"[-_]bg\b|bg[-_]|background",
     re.I,
 )
+# Room scenes and installation photos: still offered, but after the material itself.
+_SCENE_WORDS = re.compile(r"[-_]sb\b|room|scene|interior|lifestyle|application|install|mood", re.I)
 _VOID = {
     "area",
     "base",
@@ -367,8 +370,11 @@ def _products(cands: list[Candidate], base: str) -> list[dict]:
             text = re.sub(rf"\b{word}\b", " ", text, flags=re.I)
         text = " ".join(text.split())[:80] or cand.label or _name_from_url(cand.url)["name"] or ""
         code = card.attrs.get("id") if details.is_code(card.attrs.get("id", "").upper()) else None
+        first = text.split(" ", 1)[0]
+        if not code and details.is_code(first.upper()) and re.search(r"\d", first):
+            code = details.tidy_code(first)
         if code and text.upper().startswith(code.upper()):
-            text = text[len(code) :].strip()
+            text = text[len(code) :].strip(" -")
         products.append({"title": text, "code": code, "link": link, "thumb": cand.url})
     return products if len(products) >= 4 else []
 
@@ -513,6 +519,9 @@ def _download_all(cands: list[Candidate], out_dir: str, referer: str, job: Job) 
             }
         )
     # Biggest and most likely first.
+    for pic in pictures:
+        if _SCENE_WORDS.search(urllib.parse.urlsplit(pic["url"]).path):
+            pic["rank"] = -1
     pictures.sort(key=lambda p: (-p["rank"], -(p["width"] * p["height"])))
     return pictures
 
@@ -556,13 +565,19 @@ def read_page(url: str, out_dir: str, job: Job = NO_JOB, download: bool = True) 
     if download and not pictures:
         raise SupplierError("The pictures on that page could not be downloaded")
     for pic in pictures:
-        pic["width_mm"] = details.width_for_image((pic["width"], pic["height"]), info["sizes_mm"])
+        size = (pic["width"], pic["height"])
+        pic["width_mm"] = (
+            details.width_for_image(size, info["sizes_mm"]) if pic["rank"] >= 0 else None
+        )
     best = pictures[0] if pictures else {}
     info["code"] = info.get("code") or best.get("file_code")
     if best.get("file_name") and (
         not info.get("name") or info["name"].lower() in ("", info["supplier"].split(".")[0])
     ):
         info["name"] = best["file_name"]
+    code, name = info.get("code"), info.get("name")
+    if code and name and name.upper().startswith(code.upper()):  # "T5-7200-E Walnut Supreme"
+        info["name"] = name[len(code) :].strip(" -–") or name
     return {"kind": "product", "url": final, **info, "pictures": pictures}
 
 
@@ -577,7 +592,7 @@ def read_products(
         try:
             page = read_page(link, out_dir)
             if page["kind"] != "product":
-                raise SupplierError("not a product page")
+                raise SupplierError("this is a collection, not a product: open it with Open")
             results.append({"ok": True, **page})
         except SupplierError as exc:
             results.append({"ok": False, "url": link, "error": str(exc)})

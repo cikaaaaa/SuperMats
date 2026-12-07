@@ -97,7 +97,7 @@ def test_width_follows_matching_sheet_shape():
 
 def test_label_lines_and_codes():
     label = details.label_from_lines(["E3:960B.vb", "NEW", "NATURAL WHITBY"])
-    assert label == {"code": "E3-960B-VB", "name": "Natural Whitby"}
+    assert label == {"code": "E3-9608-VB", "name": "Natural Whitby"}
     assert details.label_from_lines(["DARK WENGA"]) == {"code": None, "name": "Dark Wenga"}
     assert details.title_for(None, None) == "Supplier material"
 
@@ -284,3 +284,29 @@ def test_many_products_keep_only_the_best_picture(site, tmp_path):
 def test_self_check_passes():
     result = handlers.supplier_test({})
     assert result["ok"], result
+
+
+def test_label_reading_mistakes_are_corrected():
+    assert details.tidy_code("AI-1108") == "A1-1108"
+    assert details.tidy_code("AZ-5071") == "A2-5071"
+    assert details.tidy_code("T5-7200-E") == "T5-7200-E"
+    assert details.tidy_name("CREYWHITBY") == "Grey Whitby"
+    assert details.tidy_name("IRMAKPRIMEVALTEAK") == "Irmak Primeval Teak"
+    assert details.tidy_name("LIME CREEN") == "Lime Green"
+    assert details.tidy_name("XYLOSMA") == "Xylosma"
+
+
+def test_list_codes_from_titles_and_backgrounds_skipped():
+    root = web.parse_html(
+        "<ul>"
+        + "".join(
+            f'<li><a href="/p/{i}"><img src="/t/{i}.jpg"></a>'
+            f'<a href="/p/{i}">T5-720{i}-E Walnut</a></li>'
+            for i in range(4)
+        )
+        + '</ul><img src="/images/plain-bg.jpg">'
+    )
+    cands = web._image_candidates(root, "https://v.my/list")
+    assert all("bg" not in c.url for c in cands)
+    products = web._products(cands, "https://v.my/list")
+    assert products[1]["code"] == "T5-7201-E" and products[1]["title"] == "Walnut"

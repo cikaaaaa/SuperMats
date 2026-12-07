@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1 – Supplier import fixes (unreleased)
+
+- Codes read from catalogues are corrected for look-alike letters (AI-1108 → A1-1108, E3-960B → E3-9608), and names get their spaces back and G read as C fixed (CREYWHITBY → Grey Whitby, LIME CREEN → Lime Green).
+- List pages: codes are taken from product titles (Vera), and each product or collection has an Open link, so a collection opens as its own list instead of failing.
+- Product pages: site backgrounds are left out, room scenes are listed after the material pictures and get no real width, and a name that repeats the code is shortened (T5-7200-E Walnut Supreme → Walnut Supreme).
+
 ## 0.9.0 – Import from supplier (unreleased)
 
 - Materials > From supplier…: bring in material pictures from three kinds of source.

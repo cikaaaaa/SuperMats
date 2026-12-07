@@ -68,7 +68,7 @@ function listView(page) {
   const s = current.state;
   const count = () => `${s.ticked.size} ticked`;
   return el('div', { class: 'sm-sup' },
-    el('p', { class: 'sm-small' }, `${page.products.length} products on this page${page.title ? ` (${page.title})` : ''}. Tick the ones you want.`),
+    el('p', { class: 'sm-small' }, `${page.products.length} products or collections on this page${page.title ? ` (${page.title})` : ''}. Tick the products you want, or Open a collection to see what's in it.`),
     el('div', { class: 'sm-row sm-row--wrap' },
       button('Tick all', () => { page.products.forEach((p) => s.ticked.add(p.link)); render(); }, { class: 'sm-button sm-button--small' }),
       button('Untick all', () => { s.ticked.clear(); render(); }, { class: 'sm-button sm-button--small' })),
@@ -80,7 +80,9 @@ function listView(page) {
         $('#sup-get').disabled = !s.ticked.size;
       } }),
       p.preview ? el('img', { src: p.preview, alt: '' }) : el('div', { class: 'sm-sup-noimg' }),
-      el('span', { class: 'sm-small' }, materialName(p.code, p.title, 'Product'))))),
+      el('span', { class: 'sm-small' }, materialName(p.code, p.title, 'Product')),
+      el('button', { type: 'button', class: 'sm-link sm-small', title: 'Open this product or collection on its own',
+        onclick: (e) => { e.preventDefault(); s.url = p.link; s.page = null; send('supplier:web', { url: p.link }); } }, 'Open')))),
     el('div', { class: 'sm-row sm-sheet-actions' },
       button(`Get ${count()}`, () => send('supplier:web_many', { links: [...s.ticked] }),
         { id: 'sup-get', class: 'sm-button sm-button--primary', disabled: !s.ticked.size || current.running }),
