@@ -31,7 +31,7 @@ function details(item) {
       ? el('div', { class: 'sm-row sm-row--wrap' },
         el('button', { type: 'button', class: 'sm-button sm-button--primary', disabled: isBusy(item.name), onclick: () => openProcessing(item.name) }, 'Process texture…'),
         item.revertable ? el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => send('process:revert', { name: item.name }) }, 'Revert to original') : '')
-      : '');
+      : el('p', { class: 'sm-small sm-muted' }, 'This is a colour-only material. Add a texture to resize, upscale, adjust or make it seamless.'));
 }
 
 function row(item) {
