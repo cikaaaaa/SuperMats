@@ -70,9 +70,7 @@ class TestBridgePathWithSpaces < Minitest::Test
     Dir.mktmpdir do |root|
       dir = File.join(root, 'SketchUp 2026', 'bin')
       FileUtils.mkdir_p(dir)
-      exe = File.join(dir, 'engine launcher')
-      File.write(exe, "#!/bin/sh\nexec #{python_cmd} -m supermats_engine\n")
-      File.chmod(0o755, exe)
+      exe = write_launcher(dir)
       logger = SuperMats::Core::Logger.new(root)
       settings = SuperMats::Core::Settings.new(File.join(root, 's.json'))
       settings.set('engine.command', [exe])
@@ -84,5 +82,21 @@ class TestBridgePathWithSpaces < Minitest::Test
       bridge&.stop
       ENV['PYTHONPATH'] = old
     end
+  end
+
+  private
+
+  # A launcher program in a folder with a space; a batch file on Windows,
+  # a shell script elsewhere.
+  def write_launcher(dir)
+    if SuperMats::Core::Platform.windows?
+      exe = File.join(dir, 'engine launcher.cmd')
+      File.write(exe, "@#{python_cmd} -m supermats_engine\r\n")
+    else
+      exe = File.join(dir, 'engine launcher')
+      File.write(exe, "#!/bin/sh\nexec #{python_cmd} -m supermats_engine\n")
+      File.chmod(0o755, exe)
+    end
+    exe
   end
 end
