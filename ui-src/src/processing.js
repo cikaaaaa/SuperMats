@@ -17,6 +17,7 @@ export function defaultProcessState() {
     crop: { left: 0, top: 0, right: 0, bottom: 0 }, // percent cut from each edge
     seamless: false,
     blend: 25,
+    seamlessMode: 'organic', // organic | blend
     randomize: false,
     strength: 50,
     seed: 1,
@@ -39,7 +40,7 @@ export function buildSteps(s) {
   if (s.flipV) steps.push({ op: 'flip', direction: 'vertical' });
   if (s.size === 'resize') steps.push({ op: 'resize', max_side: num(s.resizeTo) });
   if (s.size === 'upscale') steps.push({ op: 'upscale', factor: num(s.upscale) });
-  if (s.seamless) steps.push({ op: 'seamless', blend: num(s.blend) });
+  if (s.seamless) steps.push({ op: 'seamless', blend: num(s.blend), mode: s.seamlessMode || 'blend', seed: num(s.seed) || 1 });
   const adjust = { brightness: num(s.brightness), contrast: num(s.contrast), saturation: num(s.saturation), hue: num(s.hue) };
   if (Object.values(adjust).some(Boolean)) steps.push({ op: 'adjust', ...adjust });
   if (s.randomize) steps.push({ op: 'randomize', seed: num(s.seed), strength: num(s.strength) });
@@ -66,4 +67,43 @@ export function undoTitle(s) {
   const ops = [...new Set(buildSteps(s).map((st) => names[st.op]))];
   if (!ops.length) return 'Convert Texture';
   return ops.length > 2 ? 'Process Texture' : ops.join(' + ');
+}
+
+// ----- PBR maps sheet -----
+
+export const PBR_MAP_CHOICES = [['normal', 'Normal'], ['roughness', 'Roughness'], ['ao', 'Ambient occlusion']];
+
+export function defaultPbrState() {
+  return {
+    maps: { normal: true, roughness: true, ao: true },
+    normal_strength: 3,
+    detail: 50,
+    invert_height: false,
+    roughness_base: 70, // percent in the panel, 0..1 for the engine
+    roughness_variation: 30,
+    invert_roughness: false,
+    ao_strength: 50,
+    metallic: 0,
+  };
+}
+
+export function pbrRequest(s) {
+  return {
+    maps: Object.entries(s.maps).filter(([, on]) => on).map(([k]) => k),
+    params: {
+      normal_strength: Number(s.normal_strength),
+      detail: Number(s.detail),
+      invert_height: Boolean(s.invert_height),
+      roughness_base: Number(s.roughness_base) / 100,
+      roughness_variation: Number(s.roughness_variation) / 100,
+      invert_roughness: Boolean(s.invert_roughness),
+      ao_strength: Number(s.ao_strength) / 100,
+    },
+    metallic: Number(s.metallic) / 100,
+  };
+}
+
+export function progressText(fraction, message) {
+  const pct = Math.round((Number(fraction) || 0) * 100);
+  return message ? `${pct}% · ${message}` : `${pct}%`;
 }

@@ -221,3 +221,18 @@ input[type='number'] {
 }
 .sm-picked > span { flex: 1; font-weight: 600; }
 .sm-item.is-picked { background: color-mix(in srgb, var(--sm-accent) 12%, transparent); box-shadow: inset 3px 0 0 var(--sm-accent); }
+
+/* ----- M4: tiling preview, PBR sheet, job progress ----- */
+.sm-tiled {
+  width: 100%; height: 150px; border-radius: 6px; border: 1px solid var(--sm-border);
+  background-size: 33.333% auto; background-repeat: repeat; background-position: 0 0;
+}
+.sm-pbr-grid {
+  position: sticky; top: 41px; z-index: 1; background: var(--sm-bg);
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px 0 2px;
+}
+.sm-pbr-grid figure { margin: 0; text-align: center; }
+.sm-pbr-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; border: 1px solid var(--sm-border); background: var(--sm-surface); }
+.sm-pbr-grid figcaption { font-size: 11px; color: var(--sm-muted); }
+.sm-job { display: flex; align-items: center; gap: 8px; }
+.sm-job progress { flex: 1; height: 8px; accent-color: var(--sm-accent); }

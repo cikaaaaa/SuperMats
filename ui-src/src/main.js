@@ -4,6 +4,7 @@ import { coerceValue, engineText, optionLabel, resolveTheme } from './state.js';
 import { initMaterials, renderMaterials } from './materials-view.js';
 import { initProcessing, setMaxPx } from './process-view.js';
 import { initLibrary, refreshLibrary } from './library-view.js';
+import { initPbr } from './pbr-view.js';
 import { $ } from './dom.js';
 
 let settingOptions = {};
@@ -92,6 +93,7 @@ $('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
 initMaterials(toast);
 initProcessing(toast, renderMaterials);
 initLibrary(toast);
+initPbr();
 applyTheme();
 send('app:ready');
 refreshLibrary();
