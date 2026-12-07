@@ -31,6 +31,8 @@ _LETTER_AS_DIGIT = str.maketrans(
     {"I": "1", "L": "1", "T": "1", "Z": "2", "S": "5", "O": "0", "B": "8", "G": "6", "Q": "0"}
 )
 
+_PREFIX_DIGIT = str.maketrans({"I": "1", "L": "1", "T": "1", "Z": "2", "S": "5"})
+
 
 def tidy_code(text: str) -> str:
     """'e3:960b.vb' -> 'E3-9608-VB'.
@@ -46,7 +48,9 @@ def tidy_code(text: str) -> str:
     for i, g in enumerate(groups):
         digits = sum(c.isdigit() for c in g)
         if i == 0 and len(g) == 2 and g[0].isalpha() and len(groups) > 1:
-            g = g[0] + g[1].translate(_LETTER_AS_DIGIT)
+            # Only letters that look like nothing but a digit here: "AB" or
+            # "MM" prefixes are real, "AI", "AL", "AZ" are misread A1, A2.
+            g = g[0] + g[1].translate(_PREFIX_DIGIT)
         elif digits and digits * 2 >= len(g) and len(g) >= 3:
             g = g.translate(_LETTER_AS_DIGIT)
         fixed.append(g)
@@ -67,7 +71,8 @@ _WORDS = set(
     almond coimbra classic plank wood grain brush brushed matt matte gloss silk satin metal metallic
     steel silver gold copper bronze mirror linen fabric leather weave pattern premium soft royal
     supreme nature jamaica smoked rustic vintage arctic golden brooklyn austin canadian modern pure
-    woodgrain finland coral irmak livia baris nuray amabel cripus
+    woodgrain solid colour color classical aesthetic wave authentic sleek native horizontal
+    finland coral irmak livia baris nuray amabel cripus
     """.split()
 )
 

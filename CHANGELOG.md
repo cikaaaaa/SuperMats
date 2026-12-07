@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 – Supplier import: keep real letters in codes (unreleased)
+
+- Code correction no longer turns real letters into digits (AB-1200 and MM5-8885 stay as they are); only letters that can only be a misread digit are corrected (AI-1108 → A1-1108).
+- Catalogue page headings keep their words apart (Solid Colour Classical).
+- The engine self-check now checks the codes it reads exactly.
+
 ## 0.9.1 – Supplier import fixes (unreleased)
 
 - Codes read from catalogues are corrected for look-alike letters (AI-1108 → A1-1108, E3-960B → E3-9608), and names get their spaces back and G read as C fixed (CREYWHITBY → Grey Whitby, LIME CREEN → Lime Green).

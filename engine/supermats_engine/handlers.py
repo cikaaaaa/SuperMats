@@ -507,7 +507,7 @@ def supplier_test(_params: dict, job: Job = NO_JOB) -> dict:
         image = pdf.render_page(path, 0).image
     found = catalog.scan(image)
     codes = [s["code"] for s in found["swatches"]]
-    read = sum(1 for i, c in enumerate(codes) if c and c.endswith(f"12{i}{i}"))
+    read = sum(1 for i, c in enumerate(codes) if c == f"AB-12{i}{i}")
     return {
         "ok": len(codes) == 3 and read >= 2,
         "swatches": len(codes),

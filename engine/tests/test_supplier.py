@@ -290,6 +290,8 @@ def test_label_reading_mistakes_are_corrected():
     assert details.tidy_code("AI-1108") == "A1-1108"
     assert details.tidy_code("AZ-5071") == "A2-5071"
     assert details.tidy_code("T5-7200-E") == "T5-7200-E"
+    assert details.tidy_code("AB-1200") == "AB-1200"  # real letters stay
+    assert details.tidy_code("MM5-8885") == "MM5-8885"
     assert details.tidy_name("CREYWHITBY") == "Grey Whitby"
     assert details.tidy_name("IRMAKPRIMEVALTEAK") == "Irmak Primeval Teak"
     assert details.tidy_name("LIME CREEN") == "Lime Green"
