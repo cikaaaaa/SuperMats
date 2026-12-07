@@ -11,7 +11,7 @@ require 'extensions'
 module SuperMats
   PLUGIN_ID   = 'supermats'
   PLUGIN_NAME = 'SuperMats'
-  VERSION     = '0.4.2'
+  VERSION     = '0.5.1'
   # Force UTF-8 so paths with non-ASCII characters (for example a Windows
   # user name) load correctly.
   FILE = __FILE__.dup.force_encoding('UTF-8').freeze

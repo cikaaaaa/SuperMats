@@ -1,7 +1,9 @@
 import { on, send } from './bridge.js';
 import { $, el } from './dom.js';
 import { openSaveSheet } from './library-view.js';
-import { isBusy, openProcessing } from './process-view.js';
+import { isBusy, openProcessing, progressOf } from './process-view.js';
+import { openPbr, openScatter } from './pbr-view.js';
+import { progressText } from './processing.js';
 import { duplicateText, filterAndSort, pickedText, summary, textureText, usageText, withPicked } from './materials.js';
 
 const state = { items: [], duplicates: [], query: '', sort: 'name', checked: new Set(), open: null, picked: [], pickedSource: 'selection', pickedOnly: false };
@@ -30,6 +32,8 @@ function details(item) {
     item.texture
       ? el('div', { class: 'sm-row sm-row--wrap' },
         el('button', { type: 'button', class: 'sm-button sm-button--primary', disabled: isBusy(item.name), onclick: () => openProcessing(item.name) }, 'Process texture…'),
+        state.pbrSupported ? el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => openPbr(item) }, 'PBR maps…') : '',
+        el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => openScatter(item) }, 'Randomize across faces…'),
         item.revertable ? el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => send('process:revert', { name: item.name }) }, 'Revert to original') : '')
       : el('p', { class: 'sm-small sm-muted' }, 'This is a colour-only material. Add a texture to resize, upscale, adjust or make it seamless.'));
 }
@@ -45,7 +49,7 @@ function row(item) {
       el('button', { type: 'button', class: 'sm-item-main', 'aria-expanded': String(open), onclick: () => { state.open = open ? null : item.name; render(); } },
         el('span', { class: 'sm-item-name' }, item.name, item.pbr ? el('span', { class: 'sm-badge' }, 'PBR') : '',
           item.revertable ? el('span', { class: 'sm-badge sm-badge--muted', title: 'Processed by SuperMats; the original is kept' }, 'Edited') : '',
-          isBusy(item.name) ? el('span', { class: 'sm-badge sm-badge--busy' }, 'Processing…') : ''),
+          isBusy(item.name) ? el('span', { class: 'sm-badge sm-badge--busy' }, progressOf(item.name) ? progressText(progressOf(item.name).fraction) : 'Processing…') : ''),
         el('span', { class: 'sm-small sm-muted' }, `${usageText(item.uses)} · ${textureText(item.texture)}`))),
     open ? details(item) : '');
 }
@@ -81,7 +85,9 @@ export function renderMaterials() {
 function render() {
   const items = withPicked(filterAndSort(state.items, state.query, state.sort), state.picked, state.pickedOnly);
   $('#mat-list').replaceChildren(...items.map(row));
-  $('#mat-empty').hidden = items.length > 0;
+  const empty = $('#mat-empty');
+  empty.textContent = 'No materials match.';
+  empty.hidden = items.length > 0;
   $('#mat-summary').textContent = summary(state.items);
   renderDuplicates();
   renderBulk();
@@ -113,7 +119,8 @@ function setPicked(names, source) {
 }
 
 export function initMaterials(toast) {
-  on('materials:data', ({ items, duplicates }) => {
+  on('materials:data', ({ items, duplicates, pbr_supported: pbrSupported }) => {
+    state.pbrSupported = Boolean(pbrSupported);
     state.items = items;
     state.duplicates = duplicates || [];
     const names = new Set(items.map((i) => i.name));

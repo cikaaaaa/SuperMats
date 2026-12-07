@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSteps, canApply, defaultProcessState, resultText, undoTitle } from '../src/processing.js';
+import { buildSteps, canApply, defaultProcessState, defaultPbrState, pbrRequest, progressText, resultText, undoTitle } from '../src/processing.js';
 import { libraryCountText, librarySizeText, tagsText } from '../src/library.js';
 
 test('default state has nothing to apply', () => {
@@ -41,4 +41,19 @@ test('library text helpers', () => {
   assert.equal(tagsText(['a', 'b']), 'a, b');
   assert.equal(libraryCountText(2, 5), '2 of 5 materials');
   assert.equal(libraryCountText(1, 1), '1 material');
+});
+
+test('seamless step carries mode', () => {
+  const s = { ...defaultProcessState(), seamless: true };
+  assert.deepEqual(buildSteps(s), [{ op: 'seamless', blend: 25, mode: 'organic', seed: 1 }]);
+});
+
+test('pbr request converts percentages and picks maps', () => {
+  const s = { ...defaultPbrState(), maps: { normal: true, roughness: false, ao: true }, metallic: 40 };
+  const req = pbrRequest(s);
+  assert.deepEqual(req.maps, ['normal', 'ao']);
+  assert.equal(req.params.roughness_base, 0.7);
+  assert.equal(req.params.ao_strength, 0.5);
+  assert.equal(req.metallic, 0.4);
+  assert.equal(progressText(0.456, 'normal'), '46% · normal');
 });

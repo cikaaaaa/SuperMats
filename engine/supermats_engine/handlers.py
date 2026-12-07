@@ -10,8 +10,9 @@ import time
 import uuid
 
 from . import __version__
+from .jobs import NO_JOB, Job
 from .library import Library, LibraryError
-from .ops import imaging
+from .ops import imaging, pbr
 from .providers import registry
 
 try:  # Pillow errors for unreadable or oversized images
@@ -44,6 +45,7 @@ def capabilities(_params: dict) -> dict:
         "operations": list(imaging.OPERATIONS),
         "formats": list(imaging.OUTPUT_FORMATS),
         "library": True,
+        "pbr_maps": list(pbr.MAP_KINDS),
         "providers": registry.available(),
     }
 
@@ -67,7 +69,7 @@ def image_info(params: dict) -> dict:
     return {"width": img.width, "height": img.height, "alpha": img.mode == "RGBA"}
 
 
-def image_process(params: dict) -> dict:
+def image_process(params: dict, job: Job = NO_JOB) -> dict:
     """Applies the steps to a full-size image and writes a new file.
 
     The source file is never changed.
@@ -79,7 +81,7 @@ def image_process(params: dict) -> dict:
     os.makedirs(out_dir, exist_ok=True)
     started = time.monotonic()
     img = imaging.open_image(src)
-    ctx = imaging.Context(max_px=_max_px(params))
+    ctx = imaging.Context(max_px=_max_px(params), job=job)
     # With an explicit format and no steps, the image is only converted.
     convert_only = str(params.get("format") or "auto").lower() != "auto"
     img = imaging.apply_steps(img, params.get("steps"), ctx, allow_empty=convert_only)
@@ -89,6 +91,7 @@ def image_process(params: dict) -> dict:
         or "texture"
     )
     path = os.path.join(out_dir, f"{stem[:60]}-{uuid.uuid4().hex[:8]}.{fmt}")
+    job.progress(0.9, "saving")
     imaging.save_image(img, path, fmt, int(params.get("quality", 90)))
     return {
         "path": path,
@@ -114,6 +117,49 @@ def image_preview(params: dict) -> dict:
         "result_size": list(ctx.logical_size),
         "limited": ctx.limited,
     }
+
+
+# ------------------------------------------------------------------ PBR
+
+
+def _map_kinds(params: dict) -> tuple:
+    kinds = tuple(k for k in (params.get("maps") or pbr.MAP_KINDS) if k in pbr.MAP_KINDS)
+    if not kinds:
+        raise UserError("Choose at least one map")
+    return kinds
+
+
+def pbr_preview(params: dict) -> dict:
+    """Small versions of the maps plus a lit preview of the result."""
+    small, _full = imaging.open_preview(_source(params), int(params.get("size", PREVIEW_PX)))
+    maps = pbr.generate(small, params.get("params"), _map_kinds(params) + ("normal", "ao"))
+    wanted = _map_kinds(params)
+    return {
+        "maps": {k: imaging.data_url(v) for k, v in maps.items() if k in wanted},
+        "shaded": imaging.data_url(pbr.shaded_preview(small, maps)),
+        "color": imaging.data_url(small),
+    }
+
+
+def pbr_generate(params: dict, job: Job = NO_JOB) -> dict:
+    """Writes the maps as PNG files next to each other in out_dir."""
+    src = _source(params)
+    out_dir = params.get("out_dir")
+    if not out_dir:
+        raise UserError("No output folder given")
+    os.makedirs(out_dir, exist_ok=True)
+    img = imaging.open_image(src)
+    img = imaging.fit_within(img, _max_px(params))
+    maps = pbr.generate(img, params.get("params"), _map_kinds(params), job)
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(params.get("name") or "texture")).strip()
+    tag = uuid.uuid4().hex[:8]
+    paths = {}
+    for index, (kind, map_img) in enumerate(maps.items()):
+        job.progress(0.85 + 0.15 * index / len(maps), f"saving {kind}")
+        path = os.path.join(out_dir, f"{(stem or 'texture')[:60]}-{tag}_{kind}.png")
+        map_img.save(path, "PNG", compress_level=1)  # maps: speed over a few % size
+        paths[kind] = path
+    return {"maps": paths, "width": img.width, "height": img.height}
 
 
 # ------------------------------------------------------------------ library
@@ -151,13 +197,14 @@ def library_delete(params: dict) -> dict:
     return {"ok": True}
 
 
-def library_import_folder(params: dict) -> dict:
+def library_import_folder(params: dict, job: Job = NO_JOB) -> dict:
     return _library(params).import_folder(
         params.get("folder"),
         params.get("category", ""),
         params.get("tags"),
         params.get("width_mm", 1000.0),
         bool(params.get("recursive")),
+        job=job,
     )
 
 
@@ -167,6 +214,8 @@ METHODS = {
     "image.info": image_info,
     "image.process": image_process,
     "image.preview": image_preview,
+    "pbr.preview": pbr_preview,
+    "pbr.generate": pbr_generate,
     "library.list": library_list,
     "library.get": library_get,
     "library.add": library_add,
@@ -174,6 +223,10 @@ METHODS = {
     "library.delete": library_delete,
     "library.import_folder": library_import_folder,
 }
+
+# Methods that run on a worker thread with progress and cancel; they take
+# (params, job).
+JOB_METHODS = {"image.process", "library.import_folder", "pbr.generate"}
 
 # Errors whose message is meant for the user (no stack trace in the log).
 USER_ERRORS = (UserError, LibraryError, imaging.StepError, *_IMAGE_ERRORS)

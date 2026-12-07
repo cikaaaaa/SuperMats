@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.1 – Reopen fix (unreleased)
+
+- Closing and reopening the panel works again: a fresh panel window is built each time (a closed SketchUp dialog loses its links to Ruby, so the reopened panel stayed at "checking…" with 0 materials).
+- Each preview and job gets its own temporary copy of the texture, so two on the same material no longer fail with "Permission denied" or "File not found". Temporary files are deleted when done and leftovers are cleared at startup.
+- The panel shows "Loading materials…" until the list arrives, and one failing part of the panel can no longer stop it from loading.
+
+## 0.5.0 – M4 PBR maps and advanced offline processing (unreleased)
+
+- PBR maps from any texture, offline: normal (OpenGL), roughness and ambient occlusion (plus height for export), generated from the colour image with bump strength, fine detail, AO strength, roughness, variation and metallic controls, and a lit preview. Applied to SketchUp 2025+ materials in one undo step; "Remove maps" takes them off again.
+- Export maps: colour texture and PBR maps saved as a set with renderer-style names (_BaseColor/_Normal…, V-Ray _Diffuse…, short _col/_nrm…).
+- Background jobs: processing, PBR generation and folder import run on engine worker threads, with a progress bar and Cancel in the panel; the engine keeps answering previews meanwhile.
+- 8K-safe processing: seamless works one channel at a time (about a quarter of the memory).
+- Better seamless: "Organic" edges follow an irregular border, which hides the join much better than a straight blend; 3×3 tiling preview to check for seams.
+- Faster start: the image engine starts in the background a few seconds after SketchUp loads (setting engine.start_with_sketchup), and the panel asks for its status before building the material list.
+- Restart never freezes SketchUp (the old engine is shut down and, if needed, ended a few seconds later), is logged, shows "Restarting…", and ends requests to the old engine so they cannot overwrite the new status.
+- Engine folders of older versions are removed at startup.
+- Randomize across faces: select faces painted with a material (a floor, a wall); each face gets the original or one of 2–6 new versions at random, in one undo step.
+
 ## 0.4.2 – M3 basic processing and material library (unreleased)
 
 - Process texture (offline, in the image engine): resize to 1K–8K, basic upscale 2×/4× (Lanczos + sharpening), brightness, contrast, saturation and hue, rotate, flip, crop, make seamless, randomize, and save as JPG (with quality) or PNG.

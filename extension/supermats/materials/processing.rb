@@ -24,10 +24,22 @@ module SuperMats
       def export_source(name)
         material = @manager.find!(name)
         texture = material.texture || raise(OperationError, "'#{name}' has no texture")
-        path = cache_file('work', "#{safe(material.display_name)}#{extension(texture)}")
+        # Unique name: a preview and a job (or two jobs) on the same material
+        # must never write or delete each other's file.
+        path = cache_file('work', "#{safe(material.display_name)}-#{unique_suffix}#{extension(texture)}")
         raise OperationError, "Could not read the texture of '#{name}'" unless texture.write(path)
 
         path
+      end
+
+      # Removes work files left behind (crash, SketchUp closed mid-job).
+      def self.prune_work(cache_dir, max_age_s: 86_400)
+        cutoff = Time.now - max_age_s
+        Dir.glob(File.join(cache_dir, 'work', '*')).each do |f|
+          File.delete(f) if File.file?(f) && File.mtime(f) < cutoff
+        rescue SystemCallError
+          nil
+        end
       end
 
       def processed_dir
@@ -87,7 +99,34 @@ module SuperMats
         end
       end
 
+      # Randomize across faces: creates the variation materials and paints
+      # each face with the original or one of the variations at random.
+      # One undo step. Returns the number of faces painted.
+      def scatter(name, image_paths, faces, seed: Random.new_seed)
+        source = @manager.find!(name)
+        width = source.texture&.width
+        rng = Random.new(seed)
+        @manager.operation('Randomize Across Faces') do
+          variants = image_paths.each_with_index.map do |path, i|
+            copy = @model.materials.add(@manager.unique_name("#{source.display_name} var #{i + 1}"))
+            @manager.copy_properties(source, copy)
+            set_texture(copy, path, width)
+            copy
+          end
+          paint_randomly(faces, source, [source, *variants], rng)
+        end
+      end
+
       private
+
+      def paint_randomly(faces, source, choices, rng)
+        faces.each do |face|
+          pick = choices[rng.rand(choices.size)]
+          face.material = pick if face.material == source
+          face.back_material = pick if face.respond_to?(:back_material) && face.back_material == source
+        end
+        faces.size
+      end
 
       def set_texture(material, path, width)
         material.texture = path

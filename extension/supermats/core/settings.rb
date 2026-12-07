@@ -17,6 +17,7 @@ module SuperMats
           # Optional override, e.g. ["python", "-m", "supermats_engine"].
           'command' => nil,
           'start_timeout_s' => 30,
+          'start_with_sketchup' => true,
           'request_timeout_s' => 120
         },
         'processing' => {

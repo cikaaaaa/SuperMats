@@ -19,6 +19,8 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
+from ..jobs import NO_JOB, Job
+
 # 16K x 16K: large enough for any texture we accept, small enough to refuse
 # "decompression bomb" files.
 Image.MAX_IMAGE_PIXELS = 16384 * 16384
@@ -38,6 +40,7 @@ class Context:
     preview: bool = False  # pixel-size steps are tracked, not applied
     logical_size: tuple[int, int] = (0, 0)
     limited: bool = False
+    job: Job = NO_JOB
 
 
 # ---------------------------------------------------------------- files
@@ -320,11 +323,9 @@ def seamless(img: Image.Image, params: dict, _ctx: Context) -> Image.Image:
     original is kept, which hides the shifted copy's own seam.
     """
     blend = _clamp(params.get("blend", 25), 5, 50) / 100.0
-    arr = np.array(img, dtype=np.float32)
-    h, w = arr.shape[:2]
+    w, h = img.size
     if w < 8 or h < 8:
         return img.copy()
-    shifted = np.roll(arr, (h // 2, w // 2), axis=(0, 1))
 
     def ramp(n: int) -> np.ndarray:
         dist = np.minimum(np.arange(n), np.arange(n)[::-1]).astype(np.float32)
@@ -332,15 +333,43 @@ def seamless(img: Image.Image, params: dict, _ctx: Context) -> Image.Image:
         return r * r * (3 - 2 * r)  # smoothstep
 
     weight = np.outer(ramp(h), ramp(w))
-    if arr.ndim == 3:
-        weight = weight[..., None]
-    # shifted + (arr - shifted) * weight, computed in place (less memory, faster)
-    arr -= shifted
-    arr *= weight
-    arr += shifted
-    arr += 0.5
-    np.clip(arr, 0, 255, out=arr)
-    return Image.fromarray(arr.astype(np.uint8), img.mode)
+    if params.get("mode", "blend") == "organic":
+        weight = _organic(weight, int(_clamp(params.get("seed", 1), 0, 2**31 - 1)))
+    # One channel at a time: an 8K image needs ~256 MB per float channel
+    # instead of ~1 GB for all of them at once.
+    channels = []
+    for band in img.split():
+        arr = np.asarray(band, dtype=np.float32)
+        shifted = np.roll(arr, (h // 2, w // 2), axis=(0, 1))
+        arr = arr - shifted
+        arr *= weight
+        arr += shifted
+        arr += 0.5
+        np.clip(arr, 0, 255, out=arr)
+        channels.append(Image.fromarray(arr.astype(np.uint8), "L"))
+        del arr, shifted
+    return Image.merge(img.mode, channels)
+
+
+def _organic(weight: np.ndarray, seed: int) -> np.ndarray:
+    """Turns the straight blend bands into irregular, noisy borders.
+
+    Straight bands leave a visible cross where the shifted copy shows; an
+    uneven border follows the texture's own variation and is much harder to
+    spot.
+    """
+    h, w = weight.shape
+    rng = np.random.default_rng(seed)
+    noise = Image.fromarray(
+        (rng.random((max(2, h // 32), max(2, w // 32))) * 255).astype(np.uint8), "L"
+    )
+    noise = np.asarray(noise.resize((w, h), Image.Resampling.BICUBIC), dtype=np.float32) / 255.0
+    # Push the threshold of the blend around by up to +-35 %.
+    shaped = np.clip((weight - 0.5) * 1.6 + (noise - 0.5) * 0.7 + 0.5, 0.0, 1.0)
+    # Keep the outermost edges fully from the shifted copy so tiling stays exact.
+    edge = weight < 0.02
+    shaped[edge] = 0.0
+    return shaped * shaped * (3 - 2 * shaped)
 
 
 def randomize(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
@@ -393,9 +422,10 @@ def apply_steps(
         raise StepError("Too many steps")
     if ctx.logical_size == (0, 0):
         ctx.logical_size = img.size
-    for step in steps:
+    for index, step in enumerate(steps):
         if not isinstance(step, dict) or step.get("op") not in STEPS:
             raise StepError(f"Unknown processing step: {step!r}")
+        ctx.job.progress(index / (len(steps) + 1), step["op"])
         img = STEPS[step["op"]](img, step, ctx)
         if not ctx.preview:
             ctx.logical_size = img.size

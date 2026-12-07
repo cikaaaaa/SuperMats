@@ -1,15 +1,20 @@
 import { on, send } from './bridge.js';
 import { $, button, el, openSheet } from './dom.js';
-import { buildSteps, canApply, defaultProcessState, resultText, SIZE_CHOICES, undoTitle } from './processing.js';
+import { buildSteps, canApply, defaultProcessState, progressText, resultText, SIZE_CHOICES, undoTitle } from './processing.js';
 
 // The processing sheet: one material, live before/after preview.
 let current = null; // { name, state, sheet, req, timer, preview }
 let maxPx = 8192;
 let reqCounter = 0;
 const busy = new Set();
+const progress = new Map(); // name -> { fraction, message }
 
 export function isBusy(name) {
   return busy.has(name);
+}
+
+export function progressOf(name) {
+  return progress.get(name);
 }
 
 export function setMaxPx(value) {
@@ -60,7 +65,12 @@ function render() {
   body.replaceChildren(
     el('div', { class: 'sm-compare' },
       el('figure', {}, el('img', { id: 'proc-before', alt: 'Before', src: current.preview?.before || '' }), el('figcaption', {}, 'Before')),
-      el('figure', {}, el('img', { id: 'proc-after', alt: 'After', src: current.preview?.after || '' }), el('figcaption', {}, 'After'))),
+      el('figure', {},
+        current.tiled
+          ? el('div', { id: 'proc-after', class: 'sm-tiled', style: `background-image:url("${current.preview?.after || ''}")`, role: 'img', 'aria-label': 'After, tiled 3×3' })
+          : el('img', { id: 'proc-after', alt: 'After', src: current.preview?.after || '' }),
+        el('figcaption', {}, 'After ', el('label', { class: 'sm-inline sm-small' },
+          el('input', { type: 'checkbox', checked: Boolean(current.tiled), onchange: (e) => { current.tiled = e.target.checked; render(); } }), '3×3 tiles')))),
     el('p', { id: 'proc-result', class: 'sm-small sm-muted' }, current.preview ? resultText(current.preview, maxPx) : 'Loading preview…'),
     section('Size',
       el('div', { class: 'sm-row sm-row--wrap' },
@@ -82,7 +92,8 @@ function render() {
       cropInputs()),
     section('Tiling',
       check('Make seamless', 'seamless', render),
-      s.seamless ? slider('Edge blend', 'blend', 5, 50, 1, '%') : '',
+      s.seamless ? el('div', {}, select('Edges', 'seamlessMode', [['organic', 'Organic (hides the join)'], ['blend', 'Straight blend']]),
+        slider('Edge blend', 'blend', 5, 50, 1, '%')) : '',
       check('Randomize (subtle variation)', 'randomize', render),
       s.randomize ? el('div', {}, slider('Strength', 'strength', 0, 100),
         button('New variation', () => { s.seed = Math.floor(Math.random() * 1e6); changed(); }, { class: 'sm-button sm-button--small' })) : ''),
@@ -91,13 +102,29 @@ function render() {
         select('Format', 'format', [['auto', 'Same as original'], ['jpg', 'JPG (smaller)'], ['png', 'PNG (lossless)']]),
         s.format === 'jpg' ? slider('Quality', 'quality', 50, 100) : '')),
     el('p', { class: 'sm-small sm-muted' }, 'The result is saved as a new file. Your original texture is kept and you can revert at any time.'),
-    el('p', { id: 'proc-status', class: 'sm-small', 'aria-live': 'polite' }, busy.has(current.name) ? 'Processing… you can keep working in SketchUp.' : ''),
+    jobStatus(current.name),
     el('div', { class: 'sm-row sm-row--wrap sm-sheet-actions' },
       button('Apply', apply, { id: 'proc-apply', class: 'sm-button sm-button--primary', disabled: !canApply(s) }),
       el('span', { class: 'sm-inline' },
         button('Create variations', variations, { id: 'proc-vars' }),
         el('select', { id: 'proc-count', 'aria-label': 'Number of variations' }, [2, 3, 4, 6, 8].map((n) => el('option', { value: n, selected: n === 4 }, `${n}`)))),
       button('Reset', () => { current.state = defaultProcessState(); render(); changed(); })));
+}
+
+// Progress bar and Cancel button while a job runs on this material.
+export function jobStatus(name) {
+  const running = busy.has(name);
+  const p = progress.get(name);
+  return el('div', { class: 'sm-job', 'data-job': name, hidden: !running, 'aria-live': 'polite' },
+    el('progress', { max: 1, value: p ? p.fraction : 0 }),
+    el('span', { class: 'sm-small' }, p ? progressText(p.fraction, p.message) : 'Starting…'),
+    button('Cancel', () => send('process:cancel', { name }), { class: 'sm-button sm-button--small' }));
+}
+
+function updateStatus(name) {
+  document.querySelectorAll('.sm-job').forEach((node) => {
+    if (node.dataset.job === name) node.replaceWith(jobStatus(name));
+  });
 }
 
 function changed() {
@@ -131,27 +158,45 @@ export function openProcessing(name) {
   requestPreview();
 }
 
+// Other sheets (PBR, randomize across faces) follow jobs too.
+const jobListeners = [];
+export function onJob(fn) {
+  jobListeners.push(fn);
+}
+
 export function initProcessing(toast, refreshList) {
   on('process:preview', (reply) => {
     if (!current || reply.name !== current.name || reply.req !== current.req) return; // stale
     if (reply.error) { $('#proc-result').textContent = reply.error; return; }
     current.preview = reply;
     $('#proc-before').src = reply.before;
-    $('#proc-after').src = reply.after;
+    const after = $('#proc-after');
+    if (after.tagName === 'IMG') after.src = reply.after;
+    else after.style.backgroundImage = `url("${reply.after}")`;
     $('#proc-result').textContent = resultText(reply, maxPx);
+  });
+  on('process:progress', ({ name, fraction, message }) => {
+    progress.set(name, { fraction, message });
+    updateStatus(name);
+    jobListeners.forEach((fn) => fn(name));
+    refreshList();
   });
   on('process:job', ({ name, state, message }) => {
     if (state === 'running') busy.add(name); else busy.delete(name);
+    progress.delete(name);
     const mine = current && current.name === name;
+    updateStatus(name);
     if (mine) {
-      $('#proc-status').textContent = state === 'running' ? 'Processing… you can keep working in SketchUp.' : '';
       ['#proc-apply', '#proc-vars'].forEach((id) => $(id)?.toggleAttribute('disabled', state === 'running'));
     }
+    jobListeners.forEach((fn) => fn(name, state));
     if (state === 'done') {
       toast(message, 'ok');
       if (mine) current.sheet.close();
     } else if (state === 'error') {
       toast(message);
+    } else if (state === 'cancelled') {
+      toast(message, 'ok');
     }
     refreshList();
   });

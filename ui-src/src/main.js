@@ -4,6 +4,7 @@ import { coerceValue, engineText, optionLabel, resolveTheme } from './state.js';
 import { initMaterials, renderMaterials } from './materials-view.js';
 import { initProcessing, setMaxPx } from './process-view.js';
 import { initLibrary, refreshLibrary } from './library-view.js';
+import { initPbr } from './pbr-view.js';
 import { $ } from './dom.js';
 
 let settingOptions = {};
@@ -89,9 +90,16 @@ $('#settings-form').addEventListener('change', (event) => {
 $('#engine-restart').addEventListener('click', () => send('engine:restart'));
 $('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
 
-initMaterials(toast);
-initProcessing(toast, renderMaterials);
-initLibrary(toast);
-applyTheme();
+// Each part starts on its own: an error in one must never stop the panel
+// from saying hello to SketchUp (app:ready), or nothing would load.
+[
+  () => initMaterials(toast),
+  () => initProcessing(toast, renderMaterials),
+  () => initLibrary(toast),
+  () => initPbr(),
+  () => applyTheme(),
+].forEach((init) => {
+  try { init(); } catch (err) { console.error('[SuperMats] init failed', err); }
+});
 send('app:ready');
 refreshLibrary();

@@ -7,13 +7,17 @@ module SuperMats
     # randomized variations. Image work runs in the engine; SketchUp stays
     # responsive while it runs.
     class ProcessingController
-      ACTIONS = %w[preview apply revert variations].freeze
+      include MaterialJobs
+      include PbrActions
+
+      ACTIONS = %w[preview apply revert variations scatter cancel pbr_preview pbr_apply pbr_remove pbr_export].freeze
       MAX_VARIATIONS = 8
       PROCESS_TIMEOUT_S = 600
 
       # engine: Engine::Bridge (or a test double with #request).
       # on_change: called after a material changed (refreshes the list).
-      def initialize(model_provider:, send_to_ui:, logger:, engine:, settings:, cache_dir:, on_change: nil)
+      def initialize(model_provider:, send_to_ui:, logger:, engine:, settings:, cache_dir:, on_change: nil,
+                     dialogs: nil)
         @model_provider = model_provider
         @send = send_to_ui
         @logger = logger
@@ -21,6 +25,7 @@ module SuperMats
         @settings = settings
         @cache_dir = cache_dir
         @on_change = on_change
+        @dialogs = dialogs
         @busy = {}
         @sources = {}
       end
@@ -58,6 +63,7 @@ module SuperMats
         return cached[1] if cached && cached[0] == key && File.file?(cached[1])
 
         path = proc_obj.export_source(name)
+        delete_quietly(cached[1]) if cached
         @sources[name] = [key, path]
         path
       end
@@ -113,6 +119,45 @@ module SuperMats
         end
       end
 
+      # Randomize across faces: variations of the material, spread at random
+      # over the selected faces that use it.
+      def do_scatter(payload)
+        name = payload['name'].to_s
+        faces = selected_faces_using(name)
+        raise ArgumentError, "Select faces painted with #{name} first" if faces.empty?
+
+        count = payload['count'].to_i.clamp(1, MAX_VARIATIONS)
+        proc_obj = processing
+        start_job(name)
+        seed = Random.rand(1_000_000)
+        paths = []
+        count.times do |i|
+          steps = [{ 'op' => 'randomize', 'seed' => seed + i, 'strength' => payload['strength'] || 50 }]
+          process(proc_obj, name, steps, payload) do |result|
+            paths << result['path']
+            next unless paths.size == count
+
+            painted = proc_obj.scatter(name, paths.sort, faces, seed: seed)
+            finish_job(name, "Spread #{count + 1} versions of #{name} over #{painted} face(s)")
+          end
+        end
+      end
+
+      def do_cancel(payload)
+        cancel_job(payload['name'].to_s)
+      end
+
+      def selected_faces_using(name)
+        model = @model_provider.call
+        material = model&.materials&.[](name)
+        return [] unless material
+
+        model.selection.select do |e|
+          e.respond_to?(:back_material) && !e.respond_to?(:definition) &&
+            (e.material == material || e.back_material == material)
+        end
+      end
+
       # Runs image.process on the material's current image; the block gets
       # the result. Errors end the job.
       def process(proc_obj, name, steps, payload, &on_result)
@@ -120,49 +165,26 @@ module SuperMats
         params = { src: proc_obj.export_source(name), out_dir: proc_obj.processed_dir, name: name,
                    steps: steps, format: payload['format'] || 'auto',
                    quality: payload['quality'] || 90, max_px: max_px }
-        @engine.request('image.process', params, timeout: PROCESS_TIMEOUT_S) do |result, error|
-          next fail_job(name, error) if error
-          next unless @busy[name] # an earlier step of this job failed
-
+        engine_job(name, 'image.process', params, cleanup: params[:src]) do |result|
           on_result.call(result)
           log_timing(name, started, result)
-        rescue Materials::OperationError => e
-          fail_job(name, e.message)
         end
-      rescue StandardError
-        fail_job(name, nil)
-        raise
+      end
+
+      def changed
+        @on_change&.call
+      end
+
+      def delete_quietly(path)
+        File.delete(path) if path && File.file?(path)
+      rescue SystemCallError
+        nil # still open somewhere; pruned at next start
       end
 
       def log_timing(name, started, result)
         total = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
         @logger.info(format('Processed %<n>s: %<w>sx%<h>s px in %<t>.2fs (engine %<e>ss)',
                             n: name, w: result['width'], h: result['height'], t: total, e: result['seconds']))
-      end
-
-      def start_job(name)
-        raise ArgumentError, "#{name} is already being processed" if @busy[name]
-
-        @busy[name] = true
-        @send.call('process:job', { name: name, state: 'running' })
-      end
-
-      def finish_job(name, message)
-        @busy.delete(name)
-        @sources.delete(name)
-        changed
-        @send.call('process:job', { name: name, state: 'done', message: message })
-      end
-
-      def fail_job(name, message)
-        return unless @busy.delete(name)
-
-        @logger.warn("Processing #{name} failed: #{message}") if message
-        @send.call('process:job', { name: name, state: 'error', message: message || 'Processing failed' })
-      end
-
-      def changed
-        @on_change&.call
       end
     end
   end

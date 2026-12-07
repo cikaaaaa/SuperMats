@@ -2,7 +2,7 @@
 
 Professional material management and texture enhancement for SketchUp 2024–2027.
 
-Status: **M3 – basic processing and material library (MVP)**. See [docs/plan.md](docs/plan.md) for the full plan and milestones.
+Status: **M4 – PBR maps and advanced offline processing**. See [docs/plan.md](docs/plan.md) for the full plan and milestones.
 
 ## Layout
 

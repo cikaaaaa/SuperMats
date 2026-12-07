@@ -24,6 +24,7 @@ from typing import Any
 
 from PIL import Image
 
+from ..jobs import NO_JOB, Job
 from ..ops import imaging
 
 SCHEMA_VERSION = 1
@@ -324,6 +325,7 @@ class Library:
         tags: Any = None,
         width_mm: float = 1000.0,
         recursive: bool = False,
+        job: Job = NO_JOB,
     ) -> dict:
         if not folder or not os.path.isdir(folder):
             raise LibraryError(f"Folder not found: {folder}")
@@ -336,7 +338,8 @@ class Library:
                 )
             }
         added, skipped, failed = [], 0, []
-        for name, files in groups.items():
+        for index, (name, files) in enumerate(groups.items()):
+            job.progress(index / max(1, len(groups)), name)
             base = files["base"]
             key = os.path.normcase(os.path.abspath(base))
             if key in known:

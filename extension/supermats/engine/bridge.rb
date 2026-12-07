@@ -26,7 +26,7 @@ module SuperMats
       # SketchUp can be busy for a while at startup (opening a model).
       MIN_START_TIMEOUT_S = 30
 
-      Pending = Struct.new(:callback, :deadline, :rpc_method)
+      Pending = Struct.new(:callback, :deadline, :rpc_method, :on_progress)
 
       attr_reader :restarts
 
@@ -60,11 +60,13 @@ module SuperMats
       end
 
       # Sends a request. The block receives (result, error_message).
-      def request(method, params = {}, timeout: nil, &callback)
+      # on_progress (optional) receives (fraction, message) for long jobs.
+      # Returns the request id (used by #cancel).
+      def request(method, params = {}, timeout: nil, on_progress: nil, &callback)
         ensure_started
         timeout ||= @settings.get('engine.request_timeout_s') || 120
         id = (@next_id += 1)
-        @pending[id] = Pending.new(callback, monotonic + timeout, method)
+        @pending[id] = Pending.new(callback, monotonic + timeout, method, on_progress)
         send_line(JSON.generate(jsonrpc: '2.0', id: id, method: method, params: params))
         start_timer
         id
@@ -93,18 +95,44 @@ module SuperMats
         stop_timer if @pending.empty?
       end
 
-      def stop
+      # Asks the engine to stop a running job; its callback then gets the
+      # error "Cancelled".
+      def cancel(id)
+        return unless @pending.key?(id) && running?
+
+        send_line(JSON.generate(jsonrpc: '2.0', id: nil, method: 'job.cancel', params: { id: id }))
+      end
+
+      # Starts the engine in the background (if it is not running) and
+      # checks it answers, so it is ready before the panel needs it.
+      def prestart
+        request('ping', {}, timeout: 60) do |result, error|
+          if error
+            @logger.warn("Engine prestart: #{error}")
+          else
+            @logger.info("Engine #{result['engine_version']} ready")
+          end
+        end
+      rescue EngineError => e
+        @logger.warn("Engine prestart: #{e.message}")
+      end
+
+      # Stops the engine. wait: true (SketchUp quitting) waits up to 3 s for
+      # it to exit; otherwise SketchUp never waits: the old process is told
+      # to shut down and killed a few seconds later if it is still there.
+      def stop(wait: false)
         stop_timer
         if running?
-          begin
-            send_line(JSON.generate(jsonrpc: '2.0', id: nil, method: 'shutdown', params: {}))
-            @wait_thread.join(3) || Process.kill('KILL', @pid)
-          rescue StandardError => e
-            @logger.warn("Engine stop: #{e.message}")
-          end
+          @logger.info('Stopping engine')
+          send_line(JSON.generate(jsonrpc: '2.0', id: nil, method: 'shutdown', params: {})) if connected?
+          wait ? (@wait_thread.join(3) || kill(@pid)) : kill_later(@pid, @wait_thread)
         end
         close_connection
         @wait_thread = nil
+        @start_deadline = nil
+        # Requests to the old engine will never be answered; end them now so
+        # a late "timed out" cannot overwrite the new engine's status.
+        fail_all('Image engine was restarted')
       end
 
       # Command used to launch the engine, in order of preference:
@@ -123,6 +151,20 @@ module SuperMats
       end
 
       private
+
+      def kill(pid)
+        Process.kill('KILL', pid)
+      rescue SystemCallError
+        nil # already gone
+      end
+
+      def kill_later(pid, wait_thread)
+        if defined?(::UI) && ::UI.respond_to?(:start_timer)
+          ::UI.start_timer(3, false) { kill(pid) if wait_thread.alive? }
+        else
+          kill(pid) unless wait_thread.join(3)
+        end
+      end
 
       def ensure_started
         return if running?
@@ -240,6 +282,8 @@ module SuperMats
 
       def dispatch(line)
         msg = JSON.parse(line)
+        return progress(msg['params'] || {}) if msg['method'] == 'progress'
+
         pending = @pending.delete(msg['id'])
         return @logger.debug("Engine message without request: #{line.chomp}") unless pending
 
@@ -247,6 +291,13 @@ module SuperMats
         safe_call(pending, msg['result'], error)
       rescue JSON::ParserError
         @logger.warn("Engine sent invalid JSON: #{line.chomp}")
+      end
+
+      def progress(params)
+        pending = @pending[params['id']]
+        pending&.on_progress&.call(params['fraction'].to_f, params['message'].to_s)
+      rescue StandardError => e
+        @logger.warn("Progress callback failed: #{e.message}")
       end
 
       def check_start_deadline
