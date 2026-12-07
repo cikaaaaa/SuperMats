@@ -27,6 +27,17 @@ module SuperMats
           visible? ? @dialog.close : show
         end
 
+        # Refreshes the material list soon (batched). Called by observers.
+        def schedule_refresh(changed_material = nil)
+          @thumbnails&.invalidate(changed_material)
+          return unless visible? && @refresh_timer.nil?
+
+          @refresh_timer = ::UI.start_timer(0.3, false) do
+            @refresh_timer = nil
+            @materials&.do_list
+          end
+        end
+
         # Sends a message to the dialog (no-op when it is closed).
         def send_message(type, payload = {})
           return unless @dialog&.visible?
@@ -50,8 +61,14 @@ module SuperMats
             style: ::UI::HtmlDialog::STYLE_DIALOG
           )
           dialog.set_file(File.join(SuperMats::PLUGIN_ROOT, 'html', 'index.html'))
+          @thumbnails ||= Materials::Thumbnails.new(Core::Platform.cache_dir)
+          @materials = MaterialsController.new(
+            model_provider: -> { Sketchup.active_model },
+            send_to_ui: method(:send_message), logger: App.logger,
+            thumbnails: @thumbnails, dialogs: SketchUpDialogs
+          )
           router = Router.new(settings: App.settings, logger: App.logger, engine: App.engine,
-                              send_to_ui: method(:send_message))
+                              send_to_ui: method(:send_message), materials: @materials)
           dialog.add_action_callback('message') { |_ctx, json| router.handle_json(json) }
           dialog.add_action_callback('openLogFolder') { |_ctx| Commands.open_folder(Core::Platform.log_dir) }
           dialog

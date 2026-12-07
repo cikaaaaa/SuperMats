@@ -11,6 +11,7 @@ PLUGIN_ROOT_DIR = File.join(ROOT, 'extension', 'supermats')
 
 module SuperMats
   PLUGIN_ROOT = PLUGIN_ROOT_DIR unless const_defined?(:PLUGIN_ROOT)
+  VERSION = File.read(File.join(PLUGIN_ROOT_DIR, '..', 'supermats.rb'))[/VERSION\s*=\s*'([^']+)'/, 1] unless const_defined?(:VERSION)
 end
 
 %w[core/platform core/logger core/settings core/version_info

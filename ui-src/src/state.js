@@ -15,6 +15,8 @@ export function engineText(status) {
   switch (status.state) {
     case 'running':
       return `Image engine ${status.version} running`;
+    case 'outdated':
+      return `Old image engine ${status.version} running (expected ${status.expected}). Close SketchUp completely and reopen it.`;
     case 'starting':
       return 'Image engine: starting…';
     case 'error':

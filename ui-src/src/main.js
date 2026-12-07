@@ -1,6 +1,7 @@
 import './styles.css';
 import { on, send, callRuby } from './bridge.js';
 import { coerceValue, engineText, optionLabel, resolveTheme } from './state.js';
+import { initMaterials } from './materials-view.js';
 
 const $ = (sel) => document.querySelector(sel);
 let settingOptions = {};
@@ -19,9 +20,10 @@ document.querySelectorAll('.sm-tab').forEach((tab) => {
 
 // ----- Toast -----
 let toastTimer;
-function toast(message) {
+function toast(message, kind = 'error') {
   const el = $('#toast');
   el.textContent = message;
+  el.dataset.kind = kind;
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
@@ -83,5 +85,6 @@ $('#settings-form').addEventListener('change', (event) => {
 $('#engine-restart').addEventListener('click', () => send('engine:restart'));
 $('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
 
+initMaterials(toast);
 applyTheme();
 send('app:ready');

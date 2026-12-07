@@ -114,7 +114,7 @@ module SuperMats
         env = ENV.fetch('SUPERMATS_ENGINE_CMD', nil)
         return Shellwords.split(env) if env && !env.strip.empty?
 
-        exe = File.join(@plugin_root, 'bin', 'supermats-engine', Core::Platform.engine_executable_name)
+        exe = File.join(@plugin_root, 'bin', "engine-#{SuperMats::VERSION}", Core::Platform.engine_executable_name)
         return [exe] if File.exist?(exe)
 
         raise EngineError, "Image engine not found at #{exe}. Reinstall SuperMats."

@@ -35,7 +35,7 @@ def main() -> int:
 
     if not (EXT / "supermats" / "html" / "index.html").exists():
         sys.exit("UI not built. Run: cd ui-src && npm ci && npm run build")
-    engine = EXT / "supermats" / "bin" / "supermats-engine" / "supermats-engine.exe"
+    engine = EXT / "supermats" / "bin" / f"engine-{version()}" / "supermats-engine.exe"
     if not engine.exists() and not args.allow_missing_engine:
         sys.exit("Engine missing. Run: rake engine:build (or pass --allow-missing-engine)")
 
@@ -45,7 +45,10 @@ def main() -> int:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(EXT.rglob("*")):
             rel = path.relative_to(EXT).as_posix()
-            if path.is_file() and path.name not in SKIP_NAMES and rel not in SKIP_PATHS:
+            stale_engine = rel.startswith("supermats/bin/") and "/" in rel[len("supermats/bin/"):] \
+                and not rel.startswith(f"supermats/bin/engine-{version()}/")
+            if path.is_file() and path.name not in SKIP_NAMES and rel not in SKIP_PATHS \
+                    and not stale_engine:
                 zf.write(path, rel)
                 count += 1
     print(f"Wrote {out.relative_to(ROOT)} ({count} files)")

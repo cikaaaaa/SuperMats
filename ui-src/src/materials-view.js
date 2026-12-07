@@ -1,0 +1,110 @@
+import { on, send } from './bridge.js';
+import { duplicateText, filterAndSort, summary, textureText, usageText } from './materials.js';
+
+const $ = (sel) => document.querySelector(sel);
+const state = { items: [], duplicates: [], query: '', sort: 'name', checked: new Set(), open: null };
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.entries(attrs).forEach(([k, v]) => {
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? '' : v);
+  });
+  children.flat().forEach((c) => node.append(c instanceof Node ? c : document.createTextNode(String(c))));
+  return node;
+}
+
+function swatch(item) {
+  if (item.thumb) return el('img', { class: 'sm-thumb', src: item.thumb, alt: '' });
+  return el('span', { class: 'sm-thumb', style: `background:${item.color};opacity:${item.alpha}` });
+}
+
+function details(item) {
+  const nameInput = el('input', { type: 'text', value: item.name, 'aria-label': 'Material name' });
+  const widthInput = el('input', { type: 'text', placeholder: 'e.g. 1000mm', value: item.texture ? item.texture.size_text.split(' × ')[0] : '', 'aria-label': 'Texture width' });
+  return el('div', { class: 'sm-details' },
+    el('div', { class: 'sm-row' }, nameInput,
+      el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:rename', { name: item.name, new_name: nameInput.value }) }, 'Rename')),
+    item.texture
+      ? el('div', { class: 'sm-row' }, el('span', { class: 'sm-small sm-muted' }, 'Width'), widthInput,
+        el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:set_size', { name: item.name, width: widthInput.value }) }, 'Set size'))
+      : '',
+    el('div', { class: 'sm-row sm-row--wrap' },
+      el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:select', { name: item.name }) }, 'Select in model'),
+      el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:replace', { name: item.name }) }, item.texture ? 'Replace texture…' : 'Add texture…'),
+      el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:duplicate', { name: item.name }) }, 'Duplicate'),
+      item.texture ? el('button', { type: 'button', class: 'sm-button', onclick: () => send('materials:export', { names: [item.name] }) }, 'Export…') : ''));
+}
+
+function row(item) {
+  const checked = state.checked.has(item.name);
+  const open = state.open === item.name;
+  return el('li', { class: `sm-item${open ? ' is-open' : ''}${item.uses === 0 ? ' is-unused' : ''}` },
+    el('div', { class: 'sm-item-head' },
+      el('input', { type: 'checkbox', checked, 'aria-label': `Select ${item.name}`, onchange: (e) => toggleCheck(item.name, e.target.checked) }),
+      swatch(item),
+      el('button', { type: 'button', class: 'sm-item-main', 'aria-expanded': String(open), onclick: () => { state.open = open ? null : item.name; render(); } },
+        el('span', { class: 'sm-item-name' }, item.name, item.pbr ? el('span', { class: 'sm-badge' }, 'PBR') : ''),
+        el('span', { class: 'sm-small sm-muted' }, `${usageText(item.uses)} · ${textureText(item.texture)}`))),
+    open ? details(item) : '');
+}
+
+function toggleCheck(name, on) {
+  if (on) state.checked.add(name); else state.checked.delete(name);
+  renderBulk();
+}
+
+function renderBulk() {
+  const names = [...state.checked];
+  $('#mat-bulk').hidden = names.length === 0;
+  $('#mat-bulk-count').textContent = `${names.length} selected`;
+  const target = $('#mat-merge-target');
+  target.replaceChildren(...names.map((n) => new Option(n, n)));
+  $('#mat-merge').disabled = names.length < 2;
+}
+
+function renderDuplicates() {
+  const box = $('#mat-duplicates');
+  box.hidden = state.duplicates.length === 0;
+  if (box.hidden) return;
+  box.replaceChildren(el('strong', {}, duplicateText(state.duplicates)),
+    ...state.duplicates.map((group) => el('div', { class: 'sm-row sm-row--wrap' },
+      el('span', { class: 'sm-small' }, group.join(', ')),
+      el('button', { type: 'button', class: 'sm-button sm-button--small', onclick: () => send('materials:merge', { sources: group.slice(1), target: group[0] }) }, `Merge into ${group[0]}`))));
+}
+
+function render() {
+  const items = filterAndSort(state.items, state.query, state.sort);
+  $('#mat-list').replaceChildren(...items.map(row));
+  $('#mat-empty').hidden = items.length > 0;
+  $('#mat-summary').textContent = summary(state.items);
+  renderDuplicates();
+  renderBulk();
+}
+
+export function initMaterials(toast) {
+  on('materials:data', ({ items, duplicates }) => {
+    state.items = items;
+    state.duplicates = duplicates || [];
+    const names = new Set(items.map((i) => i.name));
+    state.checked = new Set([...state.checked].filter((n) => names.has(n)));
+    if (state.open && !names.has(state.open)) state.open = null;
+    render();
+  });
+  on('materials:done', ({ message }) => toast(message, 'ok'));
+
+  $('#mat-search').addEventListener('input', (e) => { state.query = e.target.value; render(); });
+  $('#mat-sort').addEventListener('change', (e) => { state.sort = e.target.value; render(); });
+  $('#mat-import').addEventListener('click', () => send('materials:import'));
+  $('#mat-purge').addEventListener('click', () => send('materials:purge'));
+  $('#mat-refresh').addEventListener('click', () => send('materials:list'));
+  $('#mat-clear').addEventListener('click', () => { state.checked.clear(); render(); });
+  $('#mat-export').addEventListener('click', () => send('materials:export', { names: [...state.checked] }));
+  $('#mat-merge').addEventListener('click', () => {
+    const target = $('#mat-merge-target').value;
+    const sources = [...state.checked].filter((n) => n !== target);
+    send('materials:merge', { sources, target });
+    state.checked.clear();
+  });
+}

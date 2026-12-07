@@ -30,8 +30,24 @@ class SketchupExtension
 end
 
 module Sketchup
+  class MaterialsObserver; end
+  class AppObserver; end
+
+  class FakeObservable
+    attr_reader :observers
+
+    def initialize = @observers = []
+    def add_observer(obs) = @observers << obs
+    def remove_observer(obs) = @observers.delete(obs)
+  end
+
+  FakeModel = Struct.new(:materials)
+  OBSERVERS = []
+
   def self.version = '25.0.571'
   def self.register_extension(ext, _load) = FakeSketchUp::REGISTERED << ext
+  def self.add_observer(obs) = OBSERVERS << obs
+  def self.active_model = (@active_model ||= FakeModel.new(FakeObservable.new))
 end
 
 MF_CHECKED = 8
@@ -74,9 +90,11 @@ class TestBoot < Minitest::Test
       assert_includes FakeSketchUp::MENU_ITEMS, 'SuperMats Panel'
       assert_equal 'SuperMats Panel', UI::Toolbar::ITEMS.last.menu_text
       assert File.exist?(UI::Toolbar::ITEMS.last.small_icon)
+      assert_equal 1, Sketchup.active_model.materials.observers.size
+      assert_kind_of Sketchup::AppObserver, Sketchup::OBSERVERS.last
       refute_nil SuperMats::App.settings
       assert SuperMats::Core::VersionInfo.supports?(:pbr_materials)
-      assert_includes File.read(SuperMats::App.logger.path), 'SuperMats 0.2.0 on SketchUp 2025'
+      assert_includes File.read(SuperMats::App.logger.path), 'SuperMats 0.3.0 on SketchUp 2025'
     ensure
       ENV.delete('SUPERMATS_HOME')
     end

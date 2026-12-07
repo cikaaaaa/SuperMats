@@ -134,7 +134,12 @@ def _serve_socket(address: str, token: str) -> int:
         writer.write(json.dumps({"hello": "supermats-engine", "token": token}) + "\n")
         writer.flush()
         log.info("connected to %s", address)
-        return Server(reader, writer).serve()
+        try:
+            return Server(reader, writer).serve()
+        except (ConnectionError, OSError) as exc:
+            # SketchUp closed or crashed: nothing left to serve.
+            log.info("connection closed (%s); exiting", type(exc).__name__)
+            return 0
 
 
 def _serve_stdio() -> int:
