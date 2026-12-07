@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'   # SketchUp 2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install tools
+        run: |
+          gem install --no-document rake minitest rubocop rubocop-sketchup
+          python -m pip install -r engine/requirements-dev.txt
+
+      - name: Lint
+        run: |
+          rubocop extension
+          cd engine; python -m ruff check .
+
+      - name: Ruby unit tests
+        run: rake test
+
+      - name: Engine tests
+        run: rake engine:test
+
+      - name: Build UI
+        run: rake ui:build
+
+      - name: Build engine executable
+        run: rake engine:build
+
+      - name: Smoke-test the built engine
+        shell: pwsh
+        run: |
+          $out = '{"jsonrpc":"2.0","id":1,"method":"ping"}' | ./extension/supermats/bin/supermats-engine.exe
+          Write-Output $out
+          if ($out -notmatch '"pong": true') { exit 1 }
+
+      - name: Package .rbz
+        run: python tools/package.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: supermats-rbz
+          path: dist/*.rbz
+
+  ruby34:
+    # SketchUp 2027 moves to Ruby 3.4; keep the core working on both.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: gem install --no-document rake minitest
+      - run: rake test

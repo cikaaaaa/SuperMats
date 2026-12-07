@@ -1,0 +1,41 @@
+# frozen_string_literal: true
+
+require 'sketchup'
+
+module SuperMats
+  require File.join(PLUGIN_ROOT, 'core', 'platform')
+  require File.join(PLUGIN_ROOT, 'core', 'logger')
+  require File.join(PLUGIN_ROOT, 'core', 'settings')
+  require File.join(PLUGIN_ROOT, 'core', 'version_info')
+  require File.join(PLUGIN_ROOT, 'licensing', 'licensing')
+  require File.join(PLUGIN_ROOT, 'engine', 'bridge')
+  require File.join(PLUGIN_ROOT, 'commands')
+
+  # Boots the extension once per SketchUp session.
+  module App
+    class << self
+      attr_reader :logger, :settings, :engine
+
+      def boot
+        return if @booted
+
+        @logger   = Core::Logger.new(Core::Platform.log_dir)
+        @settings = Core::Settings.load(Core::Platform.settings_file, logger: @logger)
+        @engine   = Engine::Bridge.new(settings: @settings, logger: @logger,
+                                       plugin_root: PLUGIN_ROOT)
+        @logger.info("SuperMats #{VERSION} on #{Core::VersionInfo.summary}")
+        Commands.install_menus
+        @booted = true
+      rescue StandardError => e
+        # Never let a boot error break SketchUp itself.
+        @logger&.error("Boot failed: #{e.class}: #{e.message}\n#{e.backtrace&.first(10)&.join("\n")}")
+        warn "SuperMats failed to start: #{e.message}"
+      end
+    end
+  end
+
+  unless file_loaded?(__FILE__)
+    App.boot
+    file_loaded(__FILE__)
+  end
+end
