@@ -44,3 +44,17 @@ export function duplicateText(groups) {
   const extra = groups.reduce((n, g) => n + g.length - 1, 0);
   return `${extra} duplicate material${extra === 1 ? '' : 's'} found in ${groups.length} group${groups.length === 1 ? '' : 's'}`;
 }
+
+// Materials used by the SketchUp selection come first (in selection
+// order); with only=true the list shows just those.
+export function withPicked(items, picked = [], only = false) {
+  if (!picked.length) return items;
+  const rank = new Map(picked.map((name, i) => [name, i]));
+  const hits = items.filter((i) => rank.has(i.name)).sort((a, b) => rank.get(a.name) - rank.get(b.name));
+  return only ? hits : [...hits, ...items.filter((i) => !rank.has(i.name))];
+}
+
+export function pickedText(count, source) {
+  if (source === 'current') return 'Picked in SketchUp';
+  return `In your selection: ${count} material${count === 1 ? '' : 's'}`;
+}

@@ -213,3 +213,11 @@ input[type='number'] {
 .sm-toolbar .sm-star.is-on { color: #f59e0b; border-color: #f59e0b; }
 .sm-card-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 8px; align-items: center; }
 .sm-card-edit { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+
+/* ----- Materials used by the SketchUp selection ----- */
+.sm-picked {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px;
+  border: 1px solid var(--sm-accent); border-radius: 6px; background: color-mix(in srgb, var(--sm-accent) 10%, transparent);
+}
+.sm-picked > span { flex: 1; font-weight: 600; }
+.sm-item.is-picked { background: color-mix(in srgb, var(--sm-accent) 12%, transparent); box-shadow: inset 3px 0 0 var(--sm-accent); }

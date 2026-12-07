@@ -70,6 +70,31 @@ module SuperMats
         [tex[:file].downcase, tex[:px], info[:color], info[:alpha]]
       end
 
+      # Materials used by these entities: their own materials (faces: front
+      # and back) and, for groups and components, everything inside them.
+      # Order follows the selection; each material once.
+      def self.materials_of(entities, limit: 200)
+        found = []
+        seen_defs = {}
+        stack = entities.to_a.reverse
+        until stack.empty? || found.size >= limit
+          entity = stack.pop
+          own_materials(entity).each { |m| found << m unless found.include?(m) }
+          definition = entity.respond_to?(:definition) ? entity.definition : nil
+          next if definition.nil? || seen_defs[definition]
+
+          seen_defs[definition] = true
+          stack.concat(definition.entities.to_a.reverse)
+        end
+        found
+      end
+
+      def self.own_materials(entity)
+        %i[material back_material].filter_map do |getter|
+          entity.public_send(getter) if entity.respond_to?(getter)
+        end
+      end
+
       # "1000.0000 mm" -> "1000 mm", "12.5000 mm" -> "12.5 mm". SketchUp
       # pads lengths to the model's display precision; the panel does not
       # need the padding. Decimal commas are handled too.

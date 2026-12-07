@@ -31,6 +31,7 @@ end
 
 module Sketchup
   class MaterialsObserver; end
+  class SelectionObserver; end
   class AppObserver; end
 
   class FakeObservable
@@ -94,7 +95,7 @@ class TestBoot < Minitest::Test
       assert_kind_of Sketchup::AppObserver, Sketchup::OBSERVERS.last
       refute_nil SuperMats::App.settings
       assert SuperMats::Core::VersionInfo.supports?(:pbr_materials)
-      assert_includes File.read(SuperMats::App.logger.path), 'SuperMats 0.4.1 on SketchUp 2025'
+      assert_includes File.read(SuperMats::App.logger.path), 'SuperMats 0.4.2 on SketchUp 2025'
     ensure
       ENV.delete('SUPERMATS_HOME')
     end

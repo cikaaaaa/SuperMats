@@ -38,6 +38,22 @@ module SuperMats
           end
         end
 
+        # Tells the panel which materials the selection uses (batched).
+        # With a material (picked with the Paint Bucket or eyedropper), that
+        # material is highlighted instead.
+        def schedule_selection(material = nil)
+          return unless visible?
+
+          @picked_material = material
+          return unless @selection_timer.nil?
+
+          @selection_timer = ::UI.start_timer(0.15, false) do
+            @selection_timer = nil
+            @materials&.do_selection(@picked_material)
+            @picked_material = nil
+          end
+        end
+
         # Sends a message to the dialog (no-op when it is closed).
         def send_message(type, payload = {})
           return unless @dialog&.visible?

@@ -38,3 +38,13 @@ test('text helpers', () => {
   assert.equal(duplicateText([['a', 'b', 'c']]), '2 duplicate materials found in 1 group');
   assert.equal(duplicateText([]), '');
 });
+
+test('materials of the SketchUp selection come first or alone', async () => {
+  const { withPicked, pickedText } = await import('../src/materials.js');
+  const list = [{ name: 'A' }, { name: 'B' }, { name: 'C' }];
+  assert.deepEqual(withPicked(list, ['C', 'A']).map((i) => i.name), ['C', 'A', 'B']);
+  assert.deepEqual(withPicked(list, ['C', 'A'], true).map((i) => i.name), ['C', 'A']);
+  assert.deepEqual(withPicked(list, []).map((i) => i.name), ['A', 'B', 'C']);
+  assert.equal(pickedText(1, 'selection'), 'In your selection: 1 material');
+  assert.equal(pickedText(1, 'current'), 'Picked in SketchUp');
+});

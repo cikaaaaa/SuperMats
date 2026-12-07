@@ -117,6 +117,8 @@ module Fakes
   end
 
   class Selection
+    include Enumerable
+
     attr_reader :items
 
     def initialize = @items = []
