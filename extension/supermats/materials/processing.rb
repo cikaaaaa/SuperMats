@@ -87,7 +87,34 @@ module SuperMats
         end
       end
 
+      # Randomize across faces: creates the variation materials and paints
+      # each face with the original or one of the variations at random.
+      # One undo step. Returns the number of faces painted.
+      def scatter(name, image_paths, faces, seed: Random.new_seed)
+        source = @manager.find!(name)
+        width = source.texture&.width
+        rng = Random.new(seed)
+        @manager.operation('Randomize Across Faces') do
+          variants = image_paths.each_with_index.map do |path, i|
+            copy = @model.materials.add(@manager.unique_name("#{source.display_name} var #{i + 1}"))
+            @manager.copy_properties(source, copy)
+            set_texture(copy, path, width)
+            copy
+          end
+          paint_randomly(faces, source, [source, *variants], rng)
+        end
+      end
+
       private
+
+      def paint_randomly(faces, source, choices, rng)
+        faces.each do |face|
+          pick = choices[rng.rand(choices.size)]
+          face.material = pick if face.material == source
+          face.back_material = pick if face.respond_to?(:back_material) && face.back_material == source
+        end
+        faces.size
+      end
 
       def set_texture(material, path, width)
         material.texture = path

@@ -71,7 +71,7 @@ module SuperMats
             'process:' => ProcessingController.new(
               model_provider: model, send_to_ui: send_msg, logger: App.logger, engine: App.engine,
               settings: App.settings, cache_dir: Core::Platform.cache_dir,
-              on_change: -> { schedule_refresh }
+              on_change: -> { schedule_refresh }, dialogs: SketchUpDialogs
             ),
             'library:' => LibraryController.new(
               model_provider: model, send_to_ui: send_msg, logger: App.logger, engine: App.engine,

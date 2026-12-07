@@ -2,20 +2,26 @@
 
 require_relative 'test_helper'
 require_relative 'fakes'
-%w[scanner manager texture_io processing library_io thumbnails].each do |f|
+%w[scanner manager texture_io processing library_io thumbnails pbr_maps].each do |f|
   require File.join(PLUGIN_ROOT_DIR, 'materials', f)
 end
-%w[lengths processing_controller library_controller].each { |f| require File.join(PLUGIN_ROOT_DIR, 'ui', f) }
+%w[lengths material_jobs pbr_actions processing_controller library_controller].each { |f| require File.join(PLUGIN_ROOT_DIR, 'ui', f) }
 
 # Engine double: records requests; the test answers them with #reply.
 class RecordingEngine
-  attr_reader :requests
+  attr_reader :requests, :cancelled
 
-  def initialize = @requests = []
-
-  def request(method, params = {}, timeout: nil, &block)
-    @requests << { method: method, params: params, timeout: timeout, callback: block }
+  def initialize
+    @requests = []
+    @cancelled = []
   end
+
+  def request(method, params = {}, timeout: nil, on_progress: nil, &block)
+    @requests << { method: method, params: params, timeout: timeout, callback: block, progress: on_progress }
+    @requests.size
+  end
+
+  def cancel(id) = @cancelled << id
 
   def reply(index, result, error = nil) = @requests[index][:callback].call(result, error)
   def last = @requests.last
@@ -278,5 +284,84 @@ class TestLengthsAndUrls < Minitest::Test
   def test_file_url
     url = SuperMats::Materials::Thumbnails.file_url('C:\\Users\\Jo Ann\\#1.png')
     assert_equal 'file:///C:/Users/Jo%20Ann/%231.png', url
+  end
+end
+
+class TestM4Processing < Minitest::Test
+  # Material with the SketchUp 2025 PBR API.
+  class PbrMaterial < Fakes::Material
+    attr_accessor :roughness_texture, :ao_texture, :metallic_texture, :roughness_factor, :metallic_factor,
+                  :normal_enabled, :roughness_enabled, :ao_enabled, :metalness_enabled
+  end
+
+  def setup
+    @dir = Dir.mktmpdir
+    @wood = PbrMaterial.new('Wood', texture: Fakes::Texture.new('wood.jpg', 512, 512, 20.0))
+    @faces = Array.new(6) { Fakes::Face.new(@wood) }
+    @other = Fakes::Face.new(Fakes::Material.new('Glass'))
+    @model = Fakes::Model.new(materials: [@wood], entities: @faces + [@other])
+    @engine = RecordingEngine.new
+    @sent = []
+    settings = SuperMats::Core::Settings.new(File.join(@dir, 's.json'))
+    @controller = SuperMats::UI::ProcessingController.new(
+      model_provider: -> { @model }, send_to_ui: ->(t, p) { @sent << [t, p] },
+      logger: SuperMats::Core::Logger.new(@dir), engine: @engine, settings: settings, cache_dir: @dir
+    )
+    @out = File.join(@dir, 'out.png')
+    File.write(@out, 'x')
+  end
+
+  def teardown = FileUtils.remove_entry(@dir)
+  def last(type) = @sent.reverse.find { |t, _| t == type }&.last
+
+  def test_scatter_needs_selected_faces
+    @controller.handle('process:scatter', { 'name' => 'Wood', 'count' => 2 })
+    assert_match(/Select faces painted with Wood/, last('app:error')[:message])
+  end
+
+  def test_scatter_paints_selected_faces_in_one_step
+    (@faces + [@other]).each { |f| @model.selection.add(f) }
+    @controller.handle('process:scatter', { 'name' => 'Wood', 'count' => 2 })
+    2.times { |i| @engine.reply(i, { 'path' => @out }) }
+    assert_equal 'done', last('process:job')[:state]
+    names = @faces.map { |f| f.material.name }.uniq
+    assert(names.all? { |n| ['Wood', 'Wood var 1', 'Wood var 2'].include?(n) })
+    assert_equal 'Glass', @other.material.name
+    assert_equal [[:start, 'SuperMats: Randomize Across Faces'], [:commit]], @model.operations
+  end
+
+  def test_progress_and_cancel
+    @controller.handle('process:apply', { 'name' => 'Wood', 'steps' => [{ 'op' => 'seamless' }] })
+    @engine.last[:progress].call(0.5, 'seamless')
+    assert_equal({ name: 'Wood', fraction: 0.5, message: 'seamless' }, last('process:progress'))
+    @controller.handle('process:cancel', { 'name' => 'Wood' })
+    assert_equal [1], @engine.cancelled
+    assert_equal 'cancelled', last('process:job')[:state]
+    @engine.reply(0, nil, 'Cancelled')
+    assert_equal 'cancelled', last('process:job')[:state], 'late error after cancel is ignored'
+  end
+
+  def test_pbr_apply_sets_maps_and_factors
+    SuperMats::Core::VersionInfo.override_major(25)
+    @controller.handle('process:pbr_apply', { 'name' => 'Wood', 'maps' => %w[normal roughness ao height],
+                                              'metallic' => 0 })
+    assert_equal 'pbr.generate', @engine.last[:method]
+    maps = { 'normal' => @out, 'roughness' => @out, 'ao' => @out, 'height' => @out }
+    @engine.reply(0, { 'maps' => maps })
+    assert_equal @out, @wood.normal_texture
+    assert_equal @out, @wood.ao_texture
+    assert @wood.normal_enabled
+    assert_in_delta 1.0, @wood.roughness_factor
+    assert_in_delta 0.0, @wood.metallic_factor
+    assert_match(/PBR maps added/, last('process:job')[:message])
+  ensure
+    SuperMats::Core::VersionInfo.override_major(nil)
+  end
+
+  def test_pbr_export_uses_preset_names
+    @wood.normal_texture = Fakes::Texture.new('n.png', 8, 8)
+    pbr = SuperMats::Materials::PbrMaps.new(@model, SuperMats::Materials::Manager.new(@model))
+    paths = pbr.export('Wood', File.join(@dir, 'set'), preset: 'vray')
+    assert_equal %w[Wood_Diffuse.jpg Wood_Normal.png], paths.map { |p| File.basename(p) }.sort
   end
 end
