@@ -104,14 +104,13 @@ def image_process(params: dict) -> dict:
 def image_preview(params: dict) -> dict:
     """Before/after preview on a small copy; also reports the final size."""
     src = _source(params)
-    full = imaging.open_image(src)
-    small = imaging.fit_within(full, int(params.get("size", PREVIEW_PX)))
-    ctx = imaging.Context(max_px=_max_px(params), preview=True, logical_size=full.size)
+    small, full_size = imaging.open_preview(src, int(params.get("size", PREVIEW_PX)))
+    ctx = imaging.Context(max_px=_max_px(params), preview=True, logical_size=full_size)
     after = imaging.apply_steps(small.copy(), params.get("steps"), ctx, allow_empty=True)
     return {
         "before": imaging.data_url(small),
         "after": imaging.data_url(after),
-        "source_size": list(full.size),
+        "source_size": list(full_size),
         "result_size": list(ctx.logical_size),
         "limited": ctx.limited,
     }

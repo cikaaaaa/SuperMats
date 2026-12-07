@@ -17,6 +17,7 @@ import json
 import logging
 import socket
 import sys
+import time
 import traceback
 from collections.abc import Callable
 from typing import Any, TextIO
@@ -73,8 +74,10 @@ class Server:
         params = msg.get("params") or {}
         if not isinstance(params, dict):
             return _error(req_id, INVALID_PARAMS, "params must be an object")
+        started = time.monotonic()
         try:
             result = method(params)
+            log.info("%s done in %.2fs", msg["method"], time.monotonic() - started)
         except RpcError as exc:
             return _error(req_id, exc.code, exc.message, exc.data)
         except handlers.USER_ERRORS as exc:

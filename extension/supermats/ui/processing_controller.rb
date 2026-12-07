@@ -116,6 +116,7 @@ module SuperMats
       # Runs image.process on the material's current image; the block gets
       # the result. Errors end the job.
       def process(proc_obj, name, steps, payload, &on_result)
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         params = { src: proc_obj.export_source(name), out_dir: proc_obj.processed_dir, name: name,
                    steps: steps, format: payload['format'] || 'auto',
                    quality: payload['quality'] || 90, max_px: max_px }
@@ -124,12 +125,19 @@ module SuperMats
           next unless @busy[name] # an earlier step of this job failed
 
           on_result.call(result)
+          log_timing(name, started, result)
         rescue Materials::OperationError => e
           fail_job(name, e.message)
         end
       rescue StandardError
         fail_job(name, nil)
         raise
+      end
+
+      def log_timing(name, started, result)
+        total = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+        @logger.info(format('Processed %<n>s: %<w>sx%<h>s px in %<t>.2fs (engine %<e>ss)',
+                            n: name, w: result['width'], h: result['height'], t: total, e: result['seconds']))
       end
 
       def start_job(name)

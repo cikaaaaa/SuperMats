@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import io
 import math
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -49,6 +50,34 @@ def open_image(path: str) -> Image.Image:
     return normalize_mode(img)
 
 
+_preview_cache: dict[tuple, tuple[Image.Image, tuple[int, int]]] = {}
+
+
+def open_preview(path: str, max_side: int) -> tuple[Image.Image, tuple[int, int]]:
+    """Small copy of an image for previews, plus the full image size.
+
+    JPEGs are decoded at reduced size (much faster), and the result is
+    cached while the file is unchanged, so moving a slider is quick.
+    """
+    st = os.stat(path)
+    key = (os.path.abspath(path), st.st_mtime_ns, st.st_size, max_side)
+    cached = _preview_cache.get(key)
+    if cached:
+        return cached[0].copy(), cached[1]
+    with Image.open(path) as src:
+        w, h = src.size
+        # EXIF orientations 5-8 swap width and height.
+        swapped = src.getexif().get(0x0112, 1) in (5, 6, 7, 8)
+        src.draft("RGB", (max_side, max_side))  # no-op for non-JPEG files
+        img = ImageOps.exif_transpose(src)
+        img.load()
+    small = fit_within(normalize_mode(img), max_side)
+    oriented = (h, w) if swapped else (w, h)
+    _preview_cache.clear()  # keep one image: the one being edited
+    _preview_cache[key] = (small, oriented)
+    return small.copy(), oriented
+
+
 def normalize_mode(img: Image.Image) -> Image.Image:
     """RGBA when the image has transparency, RGB otherwise."""
     has_alpha = img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info)
@@ -83,11 +112,13 @@ def save_image(img: Image.Image, path: str, fmt: str, quality: int = 90) -> None
             background.paste(img, mask=img.getchannel("A"))
             img = background
         q = int(_clamp(quality, 10, 100))
-        img.convert("RGB").save(
-            path, "JPEG", quality=q, optimize=True, subsampling=0 if q >= 90 else 2
-        )
+        # No optimize=True: it is slow and fails on very large images
+        # ("Suspension not allowed here").
+        img.convert("RGB").save(path, "JPEG", quality=q, subsampling=0 if q >= 90 else 2)
     else:
-        img.save(path, "PNG", compress_level=6)
+        # Large PNGs: lighter compression saves seconds for a few % in size.
+        level = 3 if img.width * img.height > 4_000_000 else 6
+        img.save(path, "PNG", compress_level=level)
 
 
 def data_url(img: Image.Image) -> str:
@@ -188,20 +219,36 @@ def upscale(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
         return img
     rgb, alpha = _split_alpha(img)
     rgb = rgb.resize(size, Image.Resampling.LANCZOS)
-    amount = int(_clamp(params.get("sharpen", 60), 0, 200))
+    amount = _clamp(params.get("sharpen", 60), 0, 200) / 100.0
     if amount:
-        rgb = rgb.filter(
-            ImageFilter.UnsharpMask(radius=max(1.0, factor * 0.6), percent=amount, threshold=2)
-        )
+        # 3x3 sharpening kernel: runs in Pillow's C code, several times
+        # faster than an unsharp mask on 4K-8K images.
+        k = 0.25 * amount
+        rgb = rgb.filter(ImageFilter.Kernel((3, 3), [0, -k, 0, -k, 1 + 4 * k, -k, 0, -k, 0], 1, 0))
     return _join_alpha(rgb, alpha)
 
 
 def _shift_hue(rgb: Image.Image, degrees: float) -> Image.Image:
+    """Rotates hue while keeping brightness, as one colour matrix (fast)."""
     if not degrees:
         return rgb
-    hsv = np.array(rgb.convert("HSV"), dtype=np.int16)
-    hsv[..., 0] = (hsv[..., 0] + round(degrees / 360.0 * 256)) % 256
-    return Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGB")
+    th = math.radians(degrees)
+    c, s = math.cos(th), math.sin(th)
+    matrix = (
+        0.213 + c * 0.787 - s * 0.213,
+        0.715 - 0.715 * c - 0.715 * s,
+        0.072 - 0.072 * c + 0.928 * s,
+        0,
+        0.213 - 0.213 * c + 0.143 * s,
+        0.715 + 0.285 * c + 0.140 * s,
+        0.072 - 0.072 * c - 0.283 * s,
+        0,
+        0.213 - 0.213 * c - 0.787 * s,
+        0.715 - 0.715 * c + 0.715 * s,
+        0.072 + 0.928 * c + 0.072 * s,
+        0,
+    )
+    return rgb.convert("RGB", matrix)
 
 
 def adjust(img: Image.Image, params: dict, _ctx: Context) -> Image.Image:
@@ -273,7 +320,7 @@ def seamless(img: Image.Image, params: dict, _ctx: Context) -> Image.Image:
     original is kept, which hides the shifted copy's own seam.
     """
     blend = _clamp(params.get("blend", 25), 5, 50) / 100.0
-    arr = np.asarray(img, dtype=np.float32)
+    arr = np.array(img, dtype=np.float32)
     h, w = arr.shape[:2]
     if w < 8 or h < 8:
         return img.copy()
@@ -287,8 +334,13 @@ def seamless(img: Image.Image, params: dict, _ctx: Context) -> Image.Image:
     weight = np.outer(ramp(h), ramp(w))
     if arr.ndim == 3:
         weight = weight[..., None]
-    out = arr * weight + shifted * (1.0 - weight)
-    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), img.mode)
+    # shifted + (arr - shifted) * weight, computed in place (less memory, faster)
+    arr -= shifted
+    arr *= weight
+    arr += shifted
+    arr += 0.5
+    np.clip(arr, 0, 255, out=arr)
+    return Image.fromarray(arr.astype(np.uint8), img.mode)
 
 
 def randomize(img: Image.Image, params: dict, ctx: Context) -> Image.Image:

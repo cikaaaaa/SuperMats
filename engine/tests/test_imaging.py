@@ -127,3 +127,23 @@ def test_open_image_drops_opaque_alpha(tmp_path):
     path = tmp_path / "a.png"
     gradient().convert("RGBA").save(path)
     assert imaging.open_image(str(path)).mode == "RGB"
+
+
+def test_detailed_jpg_saves(tmp_path):
+    # Noise compresses badly; Pillow's optimize=True used to fail on this.
+    rng = np.random.default_rng(1)
+    img = Image.fromarray(rng.integers(0, 255, (1024, 1024, 3), dtype=np.uint8), "RGB")
+    path = tmp_path / "noise.jpg"
+    imaging.save_image(img, str(path), "jpg", 95)
+    with Image.open(path) as im:
+        assert im.size == (1024, 1024)
+
+
+def test_open_preview_is_small_and_reports_full_size(tmp_path):
+    path = tmp_path / "big.jpg"
+    gradient(2000, 1000).save(path)
+    small, full = imaging.open_preview(str(path), 320)
+    assert full == (2000, 1000)
+    assert max(small.size) == 320
+    again, _ = imaging.open_preview(str(path), 320)
+    assert again.size == small.size
