@@ -43,7 +43,7 @@ class TestBridge < Minitest::Test
   def test_crash_is_detected_and_engine_restarts
     @bridge.request_sync('ping')
     wait_thread = @bridge.instance_variable_get(:@wait_thread)
-    Process.kill('KILL', wait_thread.pid)
+    Process.kill("KILL", @bridge.instance_variable_get(:@pid))
     wait_thread.join(5)
     @bridge.poll
     refute @bridge.running?
@@ -91,10 +91,10 @@ class TestBridgePathWithSpaces < Minitest::Test
   def write_launcher(dir)
     if SuperMats::Core::Platform.windows?
       exe = File.join(dir, 'engine launcher.cmd')
-      File.write(exe, "@#{python_cmd} -m supermats_engine\r\n")
+      File.write(exe, "@#{python_cmd} -m supermats_engine %*\r\n")
     else
       exe = File.join(dir, 'engine launcher')
-      File.write(exe, "#!/bin/sh\nexec #{python_cmd} -m supermats_engine\n")
+      File.write(exe, "#!/bin/sh\nexec #{python_cmd} -m supermats_engine \"$@\"\n")
       File.chmod(0o755, exe)
     end
     exe

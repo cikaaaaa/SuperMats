@@ -5,7 +5,7 @@ Full plan: SuperMats – Technical Development Plan (Claude doc, approved 2026-1
 ## Architecture
 
 1. **Inside SketchUp** – Ruby extension core + HtmlDialog UI (JSON messages).
-2. **Python engine** – separate process, works offline: image ops, provider registry, SQLite library, cache.
+2. **Python engine** – separate process, works offline, connected over 127.0.0.1 with a one-time token: image ops, provider registry, SQLite library, cache.
 3. **Cloud AI (optional)** – fal.ai first, Replicate as backup, SuperMats relay later. Every AI job has an offline fallback.
 
 ## Milestones

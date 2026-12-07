@@ -106,3 +106,43 @@ def test_provider_registry():
     assert provider.estimate_cost("upscale", 10, 10).usd == 0.0
     with pytest.raises(KeyError):
         registry.get("missing")
+
+
+def test_socket_transport_round_trip(tmp_path):
+    import socket
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(20)
+    port = server.getsockname()[1]
+    log_file = tmp_path / "engine.log"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "supermats_engine", "--connect", f"127.0.0.1:{port}",
+         "--token", "secret", "--log", str(log_file)],
+        cwd=ENGINE_DIR, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        conn, _ = server.accept()
+        conn.settimeout(20)
+        reader = conn.makefile("r", encoding="utf-8")
+        writer = conn.makefile("w", encoding="utf-8")
+        hello = json.loads(reader.readline())
+        assert hello["token"] == "secret"
+        writer.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+                     '{"jsonrpc":"2.0","id":2,"method":"shutdown"}\n')
+        writer.flush()
+        assert json.loads(reader.readline())["result"]["pong"] is True
+        assert json.loads(reader.readline())["result"]["ok"] is True
+        assert proc.wait(timeout=20) == 0
+        assert "connected to" in log_file.read_text(encoding="utf-8")
+    finally:
+        proc.kill()
+        server.close()
+
+
+def test_socket_refuses_non_loopback():
+    from supermats_engine.rpc import main
+
+    assert main(["--connect", "example.com:80", "--token", "x"]) == 1

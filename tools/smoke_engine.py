@@ -1,7 +1,9 @@
 """Start the built engine the way SketchUp does and check it answers.
 
-On Windows the engine is started with no console (DETACHED_PROCESS) and with
-stdin/stdout/stderr pipes, like a child of a GUI app such as SketchUp.
+Like the extension, this listens on a random loopback port, starts the
+engine detached from any console (on Windows) with --connect and a one-time
+token, and talks JSON-RPC over that connection. The engine's own stdio is
+not used.
 
 Usage: python tools/smoke_engine.py [path/to/supermats-engine.exe]
 """
@@ -9,8 +11,11 @@ Usage: python tools/smoke_engine.py [path/to/supermats-engine.exe]
 from __future__ import annotations
 
 import json
+import secrets
+import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,23 +25,45 @@ DEFAULT = ROOT / "extension" / "supermats" / "bin" / "supermats-engine" / "super
 def main() -> int:
     exe = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
     flags = subprocess.DETACHED_PROCESS if sys.platform == "win32" else 0
-    requests = (
-        '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
-        '{"jsonrpc":"2.0","id":2,"method":"shutdown"}\n'
+    token = secrets.token_hex(16)
+    log_file = Path(tempfile.mkdtemp()) / "engine.log"
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(30)
+    port = server.getsockname()[1]
+    proc = subprocess.Popen(
+        [str(exe), "--connect", f"127.0.0.1:{port}", "--token", token, "--log", str(log_file)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        creationflags=flags,
     )
-    proc = subprocess.run(
-        [str(exe)], input=requests.encode(), capture_output=True,
-        creationflags=flags, timeout=60,
-    )
-    out = proc.stdout.decode("utf-8", "replace")
-    err = proc.stderr.decode("utf-8", "replace")
-    print("exit code:", proc.returncode)
-    print("stdout:", out.strip())
-    print("stderr:", err.strip())
-    replies = [json.loads(line) for line in out.splitlines() if line.strip()]
-    ok = bool(replies) and replies[0].get("result", {}).get("pong") is True
+    ok = False
+    try:
+        conn, _ = server.accept()
+        conn.settimeout(30)
+        reader = conn.makefile("r", encoding="utf-8")
+        writer = conn.makefile("w", encoding="utf-8")
+        hello = json.loads(reader.readline())
+        print("hello token matches:", hello.get("token") == token)
+        writer.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+                     '{"jsonrpc":"2.0","id":2,"method":"shutdown"}\n')
+        writer.flush()
+        ping = reader.readline().strip()
+        print("ping reply:", ping)
+        code = proc.wait(timeout=30)
+        print("exit code:", code)
+        pong = json.loads(ping)["result"]["pong"] is True
+        ok = hello.get("token") == token and pong and code == 0
+    except Exception as exc:  # noqa: BLE001
+        print("error:", repr(exc))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        server.close()
+    if log_file.exists():
+        print("engine.log:\n" + log_file.read_text(encoding="utf-8").strip())
     print("SMOKE TEST", "PASSED" if ok else "FAILED")
-    return 0 if ok and proc.returncode == 0 else 1
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

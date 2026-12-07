@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 EXT = ROOT / "extension"
 DIST = ROOT / "dist"
 SKIP_NAMES = {".DS_Store", "Thumbs.db", ".gitkeep"}
+# Left over from the old one-file engine build; never ship it.
+SKIP_PATHS = {"supermats/bin/supermats-engine.exe"}
 
 
 def version() -> str:
@@ -42,8 +44,9 @@ def main() -> int:
     count = 0
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(EXT.rglob("*")):
-            if path.is_file() and path.name not in SKIP_NAMES:
-                zf.write(path, path.relative_to(EXT).as_posix())
+            rel = path.relative_to(EXT).as_posix()
+            if path.is_file() and path.name not in SKIP_NAMES and rel not in SKIP_PATHS:
+                zf.write(path, rel)
                 count += 1
     print(f"Wrote {out.relative_to(ROOT)} ({count} files)")
     return 0

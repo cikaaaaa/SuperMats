@@ -1,13 +1,18 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'open3'
+require 'socket'
 require 'shellwords'
 
 module SuperMats
   module Engine
-    # Runs the Python image engine as a child process and talks to it with
-    # JSON-RPC 2.0, one JSON object per line over stdin/stdout.
+    # Runs the image engine as a separate process and talks to it with
+    # JSON-RPC 2.0, one JSON object per line.
+    #
+    # Transport: the extension listens on a random loopback port
+    # (127.0.0.1 only) and the engine connects to it, then sends a one-time
+    # token. Windows stdio pipes are not used because a windowed engine
+    # started from SketchUp does not reliably receive them.
     #
     # Requests are asynchronous: a reader thread queues replies and #poll
     # delivers them to callbacks on the main thread. Inside SketchUp a UI
@@ -29,12 +34,20 @@ module SuperMats
         @next_id = 0
         @pending = {}
         @queue = Queue.new
+        @lock = Mutex.new
+        @outbox = []
+        @socket = nil
         @restarts = 0
         @timer = nil
+        @pid = nil
       end
 
       def running?
         !@wait_thread.nil? && @wait_thread.alive?
+      end
+
+      def connected?
+        @lock.synchronize { !@socket.nil? }
       end
 
       # Sends a request. The block receives (result, error_message).
@@ -43,7 +56,7 @@ module SuperMats
         timeout ||= @settings.get('engine.request_timeout_s') || 120
         id = (@next_id += 1)
         @pending[id] = Pending.new(callback, monotonic + timeout, method)
-        write(jsonrpc: '2.0', id: id, method: method, params: params)
+        send_line(JSON.generate(jsonrpc: '2.0', id: id, method: method, params: params))
         start_timer
         id
       end
@@ -64,10 +77,8 @@ module SuperMats
       # Delivers queued replies, expires timed-out requests and notices a
       # crashed engine. Safe to call often.
       def poll
-        until @queue.empty?
-          line = @queue.pop(true)
-          dispatch(line)
-        end
+        dispatch(@queue.pop(true)) until @queue.empty?
+        check_start_deadline
         expire_timeouts
         handle_exit unless running? || @wait_thread.nil?
         stop_timer if @pending.empty?
@@ -77,15 +88,15 @@ module SuperMats
 
       def stop
         stop_timer
-        return unless running?
-
-        begin
-          write(jsonrpc: '2.0', id: nil, method: 'shutdown', params: {})
-          @stdin.close
-          @wait_thread.join(3) || Process.kill('KILL', @wait_thread.pid)
-        rescue StandardError => e
-          @logger.warn("Engine stop: #{e.message}")
+        if running?
+          begin
+            send_line(JSON.generate(jsonrpc: '2.0', id: nil, method: 'shutdown', params: {}))
+            @wait_thread.join(3) || Process.kill('KILL', @pid)
+          rescue StandardError => e
+            @logger.warn("Engine stop: #{e.message}")
+          end
         end
+        close_connection
         @wait_thread = nil
       end
 
@@ -110,36 +121,82 @@ module SuperMats
         return if running?
         raise EngineError, 'Image engine keeps crashing; restart SketchUp.' if @restarts > MAX_RESTARTS
 
-        cmd = command
-        @logger.info("Starting engine: #{cmd.join(' ')}")
-        # [program, argv0] form: run the program directly, never through a
-        # shell, so paths with spaces (".../SketchUp 2026/...") work.
-        @stdin, stdout, stderr, @wait_thread = Open3.popen3([cmd.first, cmd.first], *cmd.drop(1))
-        @stdin.sync = true
-        @stdin.set_encoding('UTF-8')
-        stdout.set_encoding('UTF-8')
-        @reader = Thread.new do
-          stdout.each_line { |l| @queue << l }
-        rescue StandardError
-          nil
-        end
-        @err_reader = Thread.new do
-          stderr.each_line { |l| @logger.info("engine: #{l.chomp}") }
-        rescue StandardError
-          nil
-        end
+        close_connection
+        @server = TCPServer.new('127.0.0.1', 0)
+        @token = Random.urandom(16).unpack1('H*') # OS randomness, no OpenSSL
+        spawn_engine(@server.addr[1])
+        @start_deadline = monotonic + (@settings.get('engine.start_timeout_s') || 15)
+        @reader = Thread.new(@server, @token) { |server, token| accept_and_read(server, token) }
       rescue SystemCallError => e
+        close_connection
         raise EngineError, "Could not start image engine: #{e.message}"
       end
 
-      def write(message)
-        @stdin.write("#{JSON.generate(message)}\n")
+      def spawn_engine(port)
+        cmd = command
+        log_file = File.join(File.dirname(@logger.path), 'engine.log')
+        args = cmd.drop(1) + ['--connect', "127.0.0.1:#{port}", '--token', @token, '--log', log_file]
+        @logger.info("Starting engine: #{cmd.first}")
+        # [program, argv0] form: run the program directly, never through a
+        # shell, so paths with spaces (".../SketchUp 2026/...") work.
+        @pid = Process.spawn([cmd.first, cmd.first], *args,
+                             in: File::NULL, out: File::NULL, err: File::NULL)
+        @wait_thread = Process.detach(@pid)
+      end
+
+      # Runs on the reader thread: accept the engine's connection, check the
+      # token, then queue every line it sends.
+      def accept_and_read(server, token)
+        socket = server.accept
+        server.close
+        hello = JSON.parse(socket.gets || '{}')
+        unless hello['token'] == token
+          socket.close
+          @queue << JSON.generate(id: nil, connect_error: 'Engine sent a wrong token')
+          return
+        end
+        flush_outbox(socket)
+        socket.each_line { |line| @queue << line }
+      rescue StandardError => e
+        @queue << JSON.generate(id: nil, connect_error: e.message) unless server.closed? && socket.nil?
+      end
+
+      def flush_outbox(socket)
+        @lock.synchronize do
+          @outbox.each { |line| socket.write(line) }
+          @outbox.clear
+          @socket = socket
+        end
+      end
+
+      def send_line(line)
+        @lock.synchronize do
+          if @socket
+            @socket.write("#{line}\n")
+          else
+            @outbox << "#{line}\n"
+          end
+        end
       rescue IOError, SystemCallError => e
         raise EngineError, "Image engine is not responding: #{e.message}"
       end
 
+      def close_connection
+        @lock.synchronize do
+          @socket&.close
+          @socket = nil
+          @outbox.clear
+        end
+        @server&.close unless @server&.closed?
+        @server = nil
+      rescue IOError
+        nil
+      end
+
       def dispatch(line)
         msg = JSON.parse(line)
+        return @logger.error("Engine connection failed: #{msg['connect_error']}") if msg['connect_error']
+
         pending = @pending.delete(msg['id'])
         return @logger.debug("Engine message without request: #{line.chomp}") unless pending
 
@@ -147,6 +204,18 @@ module SuperMats
         safe_call(pending, msg['result'], error)
       rescue JSON::ParserError
         @logger.warn("Engine sent invalid JSON: #{line.chomp}")
+      end
+
+      def check_start_deadline
+        return if @start_deadline.nil? || connected?
+        return if monotonic < @start_deadline
+
+        @start_deadline = nil
+        @logger.error('Engine did not connect in time; see engine.log')
+        fail_all('Image engine did not start in time. Details are in the SuperMats logs.')
+        Process.kill('KILL', @pid) if running?
+      rescue SystemCallError
+        nil
       end
 
       def expire_timeouts
@@ -159,12 +228,18 @@ module SuperMats
 
       def handle_exit
         status = @wait_thread.value
-        @logger.error("Engine exited unexpectedly (#{status.inspect})")
+        @logger.error("Engine exited unexpectedly (#{status.inspect}); see engine.log")
         @wait_thread = nil
+        @start_deadline = nil
         @restarts += 1
+        close_connection
+        fail_all('Image engine stopped unexpectedly. Details are in the SuperMats logs.')
+      end
+
+      def fail_all(message)
         failed = @pending
         @pending = {}
-        failed.each_value { |p| safe_call(p, nil, 'Image engine stopped unexpectedly') }
+        failed.each_value { |p| safe_call(p, nil, message) }
       end
 
       def safe_call(pending, result, error)

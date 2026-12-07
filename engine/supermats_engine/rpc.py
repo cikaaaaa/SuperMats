@@ -1,15 +1,21 @@
-"""Line-based JSON-RPC 2.0 server over stdin/stdout.
+"""Line-based JSON-RPC 2.0 server.
 
-stdout carries only protocol messages; logs go to stderr, which the Ruby
-side writes into the SuperMats log file.
+Two transports, same protocol (one JSON object per line):
+
+* socket (used by SketchUp): the engine connects to a loopback port that
+  the extension listens on, and first sends a one-time token. This avoids
+  Windows stdio handles, which are unreliable for windowed child processes
+  started from a GUI app such as SketchUp.
+* stdio (development, tests, scripts): stdin/stdout.
 """
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import logging
-import os
+import socket
 import sys
 import traceback
 from collections.abc import Callable
@@ -96,39 +102,58 @@ def _error(req_id: Any, code: int, message: str, data: Any = None) -> dict:
     return {"jsonrpc": "2.0", "id": req_id, "error": err}
 
 
-def _std_stream(fd: int, mode: str):
-    """Binary stream for stdin (0), stdout (1) or stderr (2).
-
-    The packaged engine is a windowed build so no console window flashes when
-    SketchUp starts it. In a windowed process Python may set sys.stdin/stdout
-    to None even though the parent passed pipes, so on Windows fall back to the
-    pipe handles from GetStdHandle.
-    """
-    stream = (sys.stdin, sys.stdout, sys.stderr)[fd]
-    if stream is not None:
-        return stream.buffer
-    if sys.platform == "win32":
-        import ctypes
-        import msvcrt
-
-        std_ids = (-10, -11, -12)  # STD_INPUT/OUTPUT/ERROR_HANDLE
-        handle = ctypes.windll.kernel32.GetStdHandle(std_ids[fd])
-        if handle in (0, -1, None):
-            raise OSError(f"No standard handle {fd}; the engine must be started by SuperMats")
-        flags = os.O_RDONLY if "r" in mode else os.O_WRONLY
-        fd = msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
-    return open(fd, mode, closefd=False)
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="supermats-engine")
+    parser.add_argument("--connect", help="host:port of the SuperMats extension (loopback)")
+    parser.add_argument("--token", default="", help="one-time token sent after connecting")
+    parser.add_argument("--log", help="log file path (default: stderr)")
+    return parser.parse_args(argv)
 
 
-def main() -> int:
-    try:
-        err = io.TextIOWrapper(_std_stream(2, "wb"), encoding="utf-8", line_buffering=True)
-    except OSError:
-        err = io.StringIO()  # no stderr: logs are dropped, protocol still works
-    logging.basicConfig(stream=err, level=logging.INFO,
-                        format="%(levelname)s %(name)s: %(message)s")
-    # Force UTF-8 and '\n' line endings on every platform (Windows included).
-    stdin = io.TextIOWrapper(_std_stream(0, "rb"), encoding="utf-8", newline="\n")
-    stdout = io.TextIOWrapper(_std_stream(1, "wb"), encoding="utf-8", newline="\n")
-    log.info("engine started")
+def _setup_logging(path: str | None) -> None:
+    handler: logging.Handler
+    if path:
+        handler = logging.FileHandler(path, encoding="utf-8")
+    elif sys.stderr is not None:
+        handler = logging.StreamHandler(sys.stderr)
+    else:
+        handler = logging.NullHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s engine: %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
+
+
+def _serve_socket(address: str, token: str) -> int:
+    host, _, port = address.rpartition(":")
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError("The engine only connects to this computer (loopback)")
+    sock = socket.create_connection((host, int(port)), timeout=15)
+    sock.settimeout(None)
+    with sock:
+        reader = sock.makefile("r", encoding="utf-8", newline="\n")
+        writer = sock.makefile("w", encoding="utf-8", newline="\n")
+        writer.write(json.dumps({"hello": "supermats-engine", "token": token}) + "\n")
+        writer.flush()
+        log.info("connected to %s", address)
+        return Server(reader, writer).serve()
+
+
+def _serve_stdio() -> int:
+    stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", newline="\n")
+    stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", newline="\n")
     return Server(stdin, stdout).serve()
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    try:
+        _setup_logging(args.log)
+    except OSError:
+        logging.basicConfig(handlers=[logging.NullHandler()])
+    log.info("engine started (%s)", "socket" if args.connect else "stdio")
+    try:
+        if args.connect:
+            return _serve_socket(args.connect, args.token)
+        return _serve_stdio()
+    except Exception:  # noqa: BLE001 - never show a crash popup; log and exit
+        log.error("engine failed:\n%s", traceback.format_exc())
+        return 1
