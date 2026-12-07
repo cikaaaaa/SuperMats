@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 – Reopen fix (unreleased)
+
+- Closing and reopening the panel works again: a fresh panel window is built each time (a closed SketchUp dialog loses its links to Ruby, so the reopened panel stayed at "checking…" with 0 materials).
+- Each preview and job gets its own temporary copy of the texture, so two on the same material no longer fail with "Permission denied" or "File not found". Temporary files are deleted when done and leftovers are cleared at startup.
+- The panel shows "Loading materials…" until the list arrives, and one failing part of the panel can no longer stop it from loading.
+
 ## 0.5.0 – M4 PBR maps and advanced offline processing (unreleased)
 
 - PBR maps from any texture, offline: normal (OpenGL), roughness and ambient occlusion (plus height for export), generated from the colour image with bump strength, fine detail, AO strength, roughness, variation and metallic controls, and a lit preview. Applied to SketchUp 2025+ materials in one undo step; "Remove maps" takes them off again.

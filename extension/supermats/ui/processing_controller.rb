@@ -63,6 +63,7 @@ module SuperMats
         return cached[1] if cached && cached[0] == key && File.file?(cached[1])
 
         path = proc_obj.export_source(name)
+        delete_quietly(cached[1]) if cached
         @sources[name] = [key, path]
         path
       end
@@ -164,7 +165,7 @@ module SuperMats
         params = { src: proc_obj.export_source(name), out_dir: proc_obj.processed_dir, name: name,
                    steps: steps, format: payload['format'] || 'auto',
                    quality: payload['quality'] || 90, max_px: max_px }
-        engine_job(name, 'image.process', params) do |result|
+        engine_job(name, 'image.process', params, cleanup: params[:src]) do |result|
           on_result.call(result)
           log_timing(name, started, result)
         end
@@ -172,6 +173,12 @@ module SuperMats
 
       def changed
         @on_change&.call
+      end
+
+      def delete_quietly(path)
+        File.delete(path) if path && File.file?(path)
+      rescue SystemCallError
+        nil # still open somewhere; pruned at next start
       end
 
       def log_timing(name, started, result)

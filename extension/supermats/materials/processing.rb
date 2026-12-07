@@ -24,10 +24,22 @@ module SuperMats
       def export_source(name)
         material = @manager.find!(name)
         texture = material.texture || raise(OperationError, "'#{name}' has no texture")
-        path = cache_file('work', "#{safe(material.display_name)}#{extension(texture)}")
+        # Unique name: a preview and a job (or two jobs) on the same material
+        # must never write or delete each other's file.
+        path = cache_file('work', "#{safe(material.display_name)}-#{unique_suffix}#{extension(texture)}")
         raise OperationError, "Could not read the texture of '#{name}'" unless texture.write(path)
 
         path
+      end
+
+      # Removes work files left behind (crash, SketchUp closed mid-job).
+      def self.prune_work(cache_dir, max_age_s: 86_400)
+        cutoff = Time.now - max_age_s
+        Dir.glob(File.join(cache_dir, 'work', '*')).each do |f|
+          File.delete(f) if File.file?(f) && File.mtime(f) < cutoff
+        rescue SystemCallError
+          nil
+        end
       end
 
       def processed_dir

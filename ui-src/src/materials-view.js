@@ -85,7 +85,9 @@ export function renderMaterials() {
 function render() {
   const items = withPicked(filterAndSort(state.items, state.query, state.sort), state.picked, state.pickedOnly);
   $('#mat-list').replaceChildren(...items.map(row));
-  $('#mat-empty').hidden = items.length > 0;
+  const empty = $('#mat-empty');
+  empty.textContent = 'No materials match.';
+  empty.hidden = items.length > 0;
   $('#mat-summary').textContent = summary(state.items);
   renderDuplicates();
   renderBulk();

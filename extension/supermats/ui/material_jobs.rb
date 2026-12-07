@@ -19,9 +19,11 @@ module SuperMats
 
       # Engine request belonging to the job of `name`; the block gets the
       # result. Errors (and Cancel) end the job.
-      def engine_job(name, method, params)
+      # cleanup: a temporary file to delete once the engine is done with it.
+      def engine_job(name, method, params, cleanup: nil)
         id = @engine.request(method, params, timeout: JOB_TIMEOUT_S,
                                              on_progress: progress_reporter(name)) do |result, error|
+          delete_quietly(cleanup)
           next fail_job(name, error) if error
           next unless @busy[name] # another part of this job failed or was cancelled
 

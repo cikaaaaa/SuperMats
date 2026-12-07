@@ -41,7 +41,7 @@ module SuperMats
         start_job(name)
         params = { src: proc_obj.export_source(name), out_dir: File.join(@cache_dir, 'pbr'), name: name,
                    params: payload['params'] || {}, maps: wanted_maps(payload), max_px: max_px }
-        engine_job(name, 'pbr.generate', params) do |result|
+        engine_job(name, 'pbr.generate', params, cleanup: params[:src]) do |result|
           maps = result['maps'].except('height') # SketchUp has no height/displacement slot
           maps_obj.apply(name, maps, metallic: payload['metallic'])
           finish_job(name, "PBR maps added to #{name} (#{maps.keys.join(', ')})")

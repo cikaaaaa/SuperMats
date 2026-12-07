@@ -44,7 +44,7 @@ module SuperMats
         @logger.info("SuperMats #{VERSION} on #{Core::VersionInfo.summary}")
         Commands.install_menus
         Materials::Observers.install
-        prune_old_engines
+        tidy_up
         schedule_engine_start
         @booted = true
       rescue StandardError => e
@@ -54,6 +54,11 @@ module SuperMats
       end
 
       private
+
+      def tidy_up
+        prune_old_engines
+        Materials::Processing.prune_work(Core::Platform.cache_dir)
+      end
 
       # Start the engine a few seconds after SketchUp has loaded, so the
       # panel finds it ready. Setting engine.start_with_sketchup = false
