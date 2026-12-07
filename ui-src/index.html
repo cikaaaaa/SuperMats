@@ -6,15 +6,74 @@
     <title>SuperMats</title>
   </head>
   <body>
-    <main id="app">
+    <div id="app" class="sm-app">
       <header class="sm-header">
-        <h1>SuperMats</h1>
+        <div class="sm-brand">
+          <span class="sm-logo" aria-hidden="true"></span>
+          <h1>SuperMats</h1>
+        </div>
         <span id="version" class="sm-muted"></span>
       </header>
-      <section class="sm-status">
-        <p>Image engine: <strong id="engine-status">checking…</strong></p>
-      </section>
-    </main>
+
+      <nav class="sm-tabs" role="tablist">
+        <button class="sm-tab is-active" role="tab" data-tab="materials" aria-selected="true">Materials</button>
+        <button class="sm-tab" role="tab" data-tab="library" aria-selected="false">Library</button>
+        <button class="sm-tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+      </nav>
+
+      <main class="sm-main">
+        <section id="tab-materials" class="sm-page" role="tabpanel">
+          <div class="sm-empty">
+            <h2>Materials</h2>
+            <p>Find, rename, merge and replace the materials in your model.</p>
+            <p class="sm-muted">Coming in the next update (M2).</p>
+          </div>
+        </section>
+
+        <section id="tab-library" class="sm-page" role="tabpanel" hidden>
+          <div class="sm-empty">
+            <h2>Library</h2>
+            <p>Save materials and reuse them in any model.</p>
+            <p class="sm-muted">Coming with basic processing (M3).</p>
+          </div>
+        </section>
+
+        <section id="tab-settings" class="sm-page" role="tabpanel" hidden>
+          <form id="settings-form" class="sm-form">
+            <label class="sm-field">
+              <span>Maximum texture size</span>
+              <select name="processing.max_texture_px"></select>
+              <small class="sm-muted">Largest texture SuperMats will create, in pixels.</small>
+            </label>
+            <label class="sm-field sm-field--check">
+              <input type="checkbox" name="processing.keep_originals" />
+              <span>Keep original textures when processing</span>
+            </label>
+            <label class="sm-field">
+              <span>Theme</span>
+              <select name="ui.theme"></select>
+            </label>
+            <label class="sm-field">
+              <span>Log detail</span>
+              <select name="log_level"></select>
+            </label>
+            <p id="settings-status" class="sm-muted" aria-live="polite"></p>
+          </form>
+          <div class="sm-about">
+            <p id="about-text" class="sm-muted"></p>
+            <button type="button" id="open-log" class="sm-link">Open log folder</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="sm-footer">
+        <span class="sm-dot" id="engine-dot" data-state="starting"></span>
+        <span id="engine-status">Image engine: checking…</span>
+        <button type="button" id="engine-restart" class="sm-button sm-button--small">Restart</button>
+      </footer>
+
+      <div id="toast" class="sm-toast" role="alert" hidden></div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

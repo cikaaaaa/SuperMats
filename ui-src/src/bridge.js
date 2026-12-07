@@ -5,11 +5,14 @@
 const listeners = new Map();
 
 export function send(type, payload = {}) {
-  const message = JSON.stringify({ type, payload });
-  if (window.sketchup && typeof window.sketchup.message === 'function') {
-    window.sketchup.message(message);
+  callRuby('message', JSON.stringify({ type, payload }));
+}
+
+export function callRuby(name, ...args) {
+  if (window.sketchup && typeof window.sketchup[name] === 'function') {
+    window.sketchup[name](...args);
   } else {
-    console.info('[SuperMats dev] send', type, payload);
+    console.info('[SuperMats dev]', name, ...args);
   }
 }
 
@@ -23,4 +26,4 @@ export function receive(message) {
   (listeners.get(type) || []).forEach((handler) => handler(payload));
 }
 
-window.SuperMats = { receive };
+if (typeof window !== 'undefined') window.SuperMats = { receive };

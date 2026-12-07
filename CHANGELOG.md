@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 – M1 core and UI shell (unreleased)
+
+- SuperMats panel: a dockable window with Materials, Library and Settings tabs and an image engine status bar with a Restart button.
+- SuperMats toolbar button and Extensions › SuperMats › SuperMats Panel menu entry.
+- Settings page: maximum texture size, keep originals, theme (system, light, dark) and log detail, validated and saved to settings.json.
+- Message bridge between the panel and Ruby, with unit tests.
+- Engine bridge: loopback connection with one-time token; Restart clears the crash counter.
+
 ## 0.1.0 – M0 project foundation (unreleased)
 
 - Extension loader, boot sequence and Extensions › SuperMats menu.

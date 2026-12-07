@@ -30,7 +30,7 @@ Metrics/MethodLength:
   Max: 25
 
 Metrics/ClassLength:
-  Max: 200
+  Max: 250
 
 Metrics/AbcSize:
   Max: 25

@@ -9,6 +9,8 @@ module SuperMats
   require File.join(PLUGIN_ROOT, 'core', 'version_info')
   require File.join(PLUGIN_ROOT, 'licensing', 'licensing')
   require File.join(PLUGIN_ROOT, 'engine', 'bridge')
+  require File.join(PLUGIN_ROOT, 'ui', 'router')
+  require File.join(PLUGIN_ROOT, 'ui', 'panel')
   require File.join(PLUGIN_ROOT, 'commands')
 
   # Boots the extension once per SketchUp session.
@@ -21,8 +23,9 @@ module SuperMats
 
         @logger   = Core::Logger.new(Core::Platform.log_dir)
         @settings = Core::Settings.load(Core::Platform.settings_file, logger: @logger)
-        @engine   = Engine::Bridge.new(settings: @settings, logger: @logger,
-                                       plugin_root: PLUGIN_ROOT)
+        @logger.level = (@settings.get('log_level') || 'info').to_sym
+        @engine = Engine::Bridge.new(settings: @settings, logger: @logger,
+                                     plugin_root: PLUGIN_ROOT)
         @logger.info("SuperMats #{VERSION} on #{Core::VersionInfo.summary}")
         Commands.install_menus
         @booted = true
