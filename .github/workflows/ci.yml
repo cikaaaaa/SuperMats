@@ -69,4 +69,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: gem install --no-document rake minitest
+      # The bridge tests start the real engine, which needs Pillow and NumPy.
+      - run: python -m pip install -r engine/requirements.txt
       - run: rake test
