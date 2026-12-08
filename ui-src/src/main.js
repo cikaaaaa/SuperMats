@@ -4,6 +4,7 @@ import { aiText, coerceValue, engineText, optionLabel, QUALITY_FROM_SETTING, res
 import { initMaterials, renderMaterials } from './materials-view.js';
 import { initProcessing, setAiStatus, setDefaultQuality, setMaxPx } from './process-view.js';
 import { initLibrary, refreshLibrary } from './library-view.js';
+import { initGrout } from './grout-view.js';
 import { initPbr } from './pbr-view.js';
 import { initGenerator, openGenerator } from './generator-view.js';
 import { initSupplier, openSupplier } from './supplier-view.js';
@@ -108,6 +109,7 @@ $('#open-log').addEventListener('click', () => callRuby('openLogFolder'));
   () => initProcessing(toast, renderMaterials),
   () => initLibrary(toast),
   () => initPbr(),
+  () => initGrout(toast),
   () => initGenerator(toast, refreshLibrary),
   () => $('#mat-new').addEventListener('click', () => openGenerator()),
   () => initSupplier(toast, refreshLibrary),

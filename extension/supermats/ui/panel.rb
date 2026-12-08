@@ -86,8 +86,15 @@ module SuperMats
                         library_dir: Core::Platform.library_dir, work_dir: work_dir, dialogs: SketchUpDialogs,
                         on_change: -> { schedule_refresh }
             ),
-            'supplier:' => supplier_controller(common)
+            'supplier:' => supplier_controller(common),
+            'grout:' => grout_controller(common, work_dir)
           }
+        end
+
+        def grout_controller(common, work_dir)
+          GroutController.new(**common, settings: App.settings, cache_dir: Core::Platform.cache_dir,
+                                        library_dir: Core::Platform.library_dir, work_dir: work_dir,
+                                        on_change: -> { schedule_refresh }, pick_point: PickPointTool.method(:start))
         end
 
         def supplier_controller(common)

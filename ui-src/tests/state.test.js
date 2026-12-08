@@ -12,7 +12,7 @@ test('engineText describes each state', () => {
   assert.equal(engineText({ state: 'running', version: '0.1.0' }), 'Image engine 0.1.0 running');
   assert.match(engineText({ state: 'error', message: 'boom' }), /boom/);
   assert.match(engineText({ state: 'starting' }), /starting/);
-  assert.match(engineText({ state: 'outdated', version: '0.2.0', expected: '0.9.2' }), /Old image engine 0.2.0.*0.9.2/);
+  assert.match(engineText({ state: 'outdated', version: '0.2.0', expected: '0.10.1' }), /Old image engine 0.2.0.*0.10.1/);
 });
 
 test('optionLabel gives friendly names', () => {
