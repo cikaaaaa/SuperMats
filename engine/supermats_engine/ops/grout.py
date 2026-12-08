@@ -536,8 +536,11 @@ def _segments(lines: list[tuple[int, int]], n: int) -> list[tuple[int, int]]:
 class Grid:
     rows: list[tuple[int, int]]  # horizontal joints (y0, y1)
     bands: list[dict]  # per row of tiles: {"y": (y0, y1), "cols": [(x0, x1) joints]}
-    tiles: list[tuple[int, int, int, int]]  # clean faces (x0, y0, x1, y1)
-    tile_px: tuple[int, int]
+    tiles: list[tuple[int, int, int, int]]  # clean faces (x0, y0, x1, y1), picture coordinates
+    tile_px: tuple[int, int]  # median face size (w, h), picture coordinates
+    # Rows and bands were found on the turned picture (planks running up
+    # and down): their y is the picture's x.
+    vertical: bool = False
 
     @property
     def found(self) -> bool:
@@ -553,6 +556,7 @@ class Grid:
             "tiles": [list(t) for t in self.tiles],
             "tile_px": list(self.tile_px),
             "found": self.found,
+            "vertical": self.vertical,
         }
 
 
@@ -566,15 +570,11 @@ def _full_faces(spans, n):
     return whole or [(a, b) for a, b in spans if b - a >= 0.8 * typical]
 
 
-def detect(img: Image.Image, cols: int | None = None, rows: int | None = None) -> Grid:
-    """Finds the grout lines and the clean tile faces between them.
-
-    cols/rows: the user's count of tiles across and down, for when the lines
-    can't be found (an even grid is then assumed, joints about 1.5%).
-    """
-    arr = np.asarray(img.convert("RGB"), np.float32)
-    h, w = arr.shape[:2]
-    luma = _luma(arr)
+def _frame(luma: np.ndarray, cols: int | None, rows: int | None):
+    """Rows of tiles (horizontal joints running right across) and the
+    joints within each row, on one orientation of the picture."""
+    h, w = luma.shape
+    sign = -1.0
     if cols and rows:
         jw, jh = max(1, round(w * 0.015)), max(1, round(h * 0.015))
         hlines = [
@@ -590,6 +590,7 @@ def detect(img: Image.Image, cols: int | None = None, rows: int | None = None) -
             bands.append({"y": (y0, y1), "cols": vlines})
     else:
         hlines, sign, _ = _lines(luma.mean(axis=1))
+        hlines = _real_joints(luma.T, hlines, sign)
         spans = _segments(hlines, h)
         # One spacing for the vertical joints of all rows (bonds shift them).
         strengths = [np.maximum(_strength(luma[y0:y1].mean(axis=0)) * sign, 0) for y0, y1 in spans]
@@ -597,6 +598,7 @@ def detect(img: Image.Image, cols: int | None = None, rows: int | None = None) -
         bands = []
         for y0, y1 in spans:
             vlines, _, _ = _lines(luma[y0:y1].mean(axis=0), sign, pitch)
+            vlines = _real_joints(luma[y0:y1], vlines, sign)
             bands.append({"y": (y0, y1), "cols": vlines})
     tiles = []
     manual = bool(cols and rows)  # the user's grid: every cell is a whole tile
@@ -611,18 +613,70 @@ def detect(img: Image.Image, cols: int | None = None, rows: int | None = None) -
             inset = max(1, round(0.01 * min(x1 - x0, y1 - y0)))
             if x1 - x0 > 2 * inset + 4 and y1 - y0 > 2 * inset + 4:
                 tiles.append((x0 + inset, y0 + inset, x1 - inset, y1 - inset))
+    return hlines, bands, tiles, _continuity(luma, hlines, sign)
+
+
+def _run(luma: np.ndarray, a: int, b: int, sign: float) -> float | None:
+    """The share of the picture's width along which rows a..b are a joint
+    (darker or lighter than just above and below), or None at the edge."""
+    d = max(2, b - a)
+    if a - d < 0 or b + d > luma.shape[0] or b <= a:
+        return None
+    line = luma[a:b].mean(axis=0)
+    around = (luma[a - d : a].mean(axis=0) + luma[b : b + d].mean(axis=0)) / 2
+    return float(np.mean((line - around) * sign > 4))
+
+
+def _continuity(luma: np.ndarray, hlines, sign: float) -> float:
+    """How much of the picture's width the horizontal joints really run
+    across (1 for the long joints between planks, low for the staggered
+    end joints of planks running the other way)."""
+    fracs = [f for a, b in hlines if (f := _run(luma, a, b, sign)) is not None]
+    return float(np.mean(fracs)) if fracs else 0.0
+
+
+def _real_joints(band: np.ndarray, vlines, sign: float) -> list:
+    """Joints that run the whole height of a row of tiles; grain or a vein
+    that only lines up by chance stops part way."""
+    turned = band.T
+    return [(a, b) for a, b in vlines if (f := _run(turned, a, b, sign)) is None or f >= 0.6]
+
+
+def detect(img: Image.Image, cols: int | None = None, rows: int | None = None) -> Grid:
+    """Finds the grout lines and the clean tile faces between them.
+
+    cols/rows: the user's count of tiles across and down, for when the lines
+    can't be found (an even grid is then assumed, joints about 1.5%).
+
+    Planks may run either way: the joints are looked for on the picture and
+    on the picture turned on its side, and the way whose long joints run
+    right across is kept.
+    """
+    arr = np.asarray(img.convert("RGB"), np.float32)
+    luma = _luma(arr)
+    hlines, bands, tiles, score = _frame(luma, cols, rows)
+    vertical = False
+    if not (cols and rows):
+        t_hlines, t_bands, t_tiles, t_score = _frame(luma.T, None, None)
+        better = t_score > score + 0.15 or (len(tiles) < 2 <= len(t_tiles) and t_score >= score)
+        if better:
+            hlines, bands, vertical = t_hlines, t_bands, True
+            tiles = [(y0, x0, y1, x1) for x0, y0, x1, y1 in t_tiles]
     if tiles:
         tw = int(np.median([t[2] - t[0] for t in tiles]))
         th = int(np.median([t[3] - t[1] for t in tiles]))
     else:
         tw = th = 0
-    return Grid(hlines, bands, tiles, (tw, th))
+    return Grid(hlines, bands, tiles, (tw, th), vertical)
 
 
 def clean_tiles(img: Image.Image, grid: Grid, limit: int = 24) -> list[Image.Image]:
     """The clean tile faces as pictures (at most ``limit``)."""
     rgb = img.convert("RGB")
-    return [rgb.crop(t) for t in grid.tiles[:limit]]
+    crops = [rgb.crop(t) for t in grid.tiles[:limit]]
+    if grid.vertical:  # planks running up and down: lay them along x like the new ones
+        crops = [c.transpose(Image.Transpose.TRANSPOSE) for c in crops]
+    return crops
 
 
 def overlay(img: Image.Image, grid: Grid, size: int = 512) -> Image.Image:
@@ -632,6 +686,8 @@ def overlay(img: Image.Image, grid: Grid, size: int = 512) -> Image.Image:
     view = img.convert("RGB").copy()
     scale = min(1.0, size / max(view.size))
     view = view.resize((max(1, int(view.width * scale)), max(1, int(view.height * scale))))
+    if grid.vertical:  # joints were found on the turned picture
+        view = view.transpose(Image.Transpose.TRANSPOSE)
     draw = ImageDraw.Draw(view, "RGBA")
     for y0, y1 in grid.rows:
         draw.rectangle(
@@ -644,6 +700,9 @@ def overlay(img: Image.Image, grid: Grid, size: int = 512) -> Image.Image:
                 [x0 * scale, by0 * scale, max(x0 * scale, x1 * scale - 1), by1 * scale],
                 fill=(255, 40, 40, 140),
             )
+    if grid.vertical:
+        view = view.transpose(Image.Transpose.TRANSPOSE)
+        draw = ImageDraw.Draw(view, "RGBA")
     for x0, y0, x1, y1 in grid.tiles:
         draw.rectangle(
             [x0 * scale, y0 * scale, x1 * scale - 1, y1 * scale - 1],

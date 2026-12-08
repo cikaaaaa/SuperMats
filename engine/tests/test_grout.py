@@ -154,3 +154,25 @@ def test_detect_finds_half_joints_at_the_edges():
     assert grid.found
     assert len(grid.tiles) == 4
     assert abs(grid.tile_px[0] - 112) <= 4
+
+
+@pytest.mark.parametrize("turn", [False, True])
+def test_detect_planks_either_way(turn):
+    img = generators.generate("planks", {"planks": 6, "segments": 2}, 512).color
+    if turn:
+        img = img.transpose(Image.Transpose.TRANSPOSE)
+    grid = grout.detect(img)
+    assert grid.found
+    assert grid.vertical is not turn  # the generator's planks run up and down
+    w, h = grid.tile_px
+    assert (h > 2 * w) is not turn
+    # Clean planks always come out lying along x, like the new ones.
+    for tile in grout.clean_tiles(img, grid):
+        assert tile.width > tile.height
+
+
+def test_veins_and_grain_are_not_grout():
+    for kind in ("marble", "concrete", "terrazzo"):
+        img = generators.generate(kind, {}, 512).color
+        assert not grout.detect(img).found, kind
+        assert not grout.detect(img.transpose(Image.Transpose.TRANSPOSE)).found, kind

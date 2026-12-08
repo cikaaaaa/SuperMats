@@ -33,7 +33,10 @@ function existingGrout() {
   return el('fieldset', { class: 'sm-fieldset' }, el('legend', {}, 'Grout already in the texture'),
     detected?.overlay ? el('img', { class: 'sm-grout-found', src: detected.overlay, alt: 'Grout lines found, marked in colour' }) : '',
     el('p', { class: 'sm-small', id: 'grout-found' }, detectText(detected)),
-    detected?.found ? check('Remove it and use the clean tiles', 'remove_grout', changed) : '',
+    detected?.found ? check('Remove it and use the clean tiles', 'remove_grout', () => { render(); changed(); }) : '',
+    detected?.found && !state.remove_grout
+      ? el('p', { class: 'sm-small sm-danger' }, 'The old grout lines will show inside your new tiles. Tick "Remove it" unless the new tiles are the same size as the old ones.')
+      : '',
     el('div', { class: 'sm-row sm-row--wrap' },
       el('span', { class: 'sm-small sm-muted' }, 'Wrong count? Tiles in the picture:'),
       manual('cols', 'across'), manual('rows', 'down')));

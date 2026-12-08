@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1 – Grout: planks either way (unreleased)
+
+- Finding existing joints now works for planks running up and down as well as across: SuperMats looks both ways and keeps the way whose long joints run right across the picture. The clean planks are laid along the new planks, so the old joints no longer show inside them.
+- Only joints that run the whole length of a row count, so marble veins, wood grain and concrete are no longer mistaken for grout.
+- A warning shows when grout was found but "Remove it" is off, since the old lines would show inside the new tiles.
+
 ## 0.10.0 – Tile and plank grout (unreleased)
 
 - Materials > (open a textured material) > Grout…: lay the material out as tiles or planks with grout joints and put it on the selected faces.
