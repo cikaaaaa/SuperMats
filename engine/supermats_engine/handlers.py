@@ -13,7 +13,7 @@ from . import __version__
 from .ai import local as local_ai
 from .jobs import NO_JOB, Job
 from .library import Library, LibraryError
-from .ops import generators, imaging, pbr
+from .ops import generators, grout, imaging, pbr
 from .providers import registry
 from .supplier import SupplierError
 
@@ -51,6 +51,7 @@ def capabilities(_params: dict) -> dict:
         "providers": registry.available(),
         "local_ai": local_ai.status(),
         "supplier": True,
+        "grout_patterns": list(grout.PATTERNS),
     }
 
 
@@ -517,6 +518,122 @@ def supplier_test(_params: dict, job: Job = NO_JOB) -> dict:
     }
 
 
+# ------------------------------------------------------------------ grout
+
+GROUT_PREVIEW_PX = 640
+_grout_cache: dict = {}
+
+
+def _grout_source(params: dict):
+    """The material's texture, its clean tiles (when grout is removed) and
+    what was found, cached per file and manual grid for the live preview."""
+    src = _source(params)
+    p = params.get("params") or {}
+    manual = p.get("manual") or {}
+    cols, rows = int(manual.get("cols") or 0), int(manual.get("rows") or 0)
+    key = (src, os.path.getmtime(src), cols, rows)
+    if key not in _grout_cache:
+        img = imaging.open_image(src).convert("RGB")
+        grid = grout.detect(img, cols or None, rows or None)
+        if len(_grout_cache) > 8:
+            _grout_cache.clear()
+        _grout_cache[key] = (img, grid, grout.clean_tiles(img, grid) if grid.found else [])
+    return _grout_cache[key]
+
+
+def grout_detect(params: dict) -> dict:
+    """Existing grout in a texture: where the joints are and the clean tiles."""
+    img, grid, _tiles = _grout_source(params)
+    return {
+        **grid.as_dict(),
+        "width": img.width,
+        "height": img.height,
+        "overlay": imaging.data_url(grout.overlay(img, grid)),
+    }
+
+
+def _grout_build(params: dict, max_px: int, job: Job = NO_JOB) -> grout.Result:
+    img, _grid, tiles = _grout_source(params)
+    p = params.get("params") or {}
+    width_mm = float(params.get("width_mm") or 1000)
+    use_tiles = tiles if p.get("remove_grout") and tiles else None
+    try:
+        return grout.build(img, width_mm, p, tiles=use_tiles, max_px=max_px, job=job)
+    except grout.GroutError as exc:
+        raise UserError(str(exc)) from exc
+
+
+def grout_preview(params: dict) -> dict:
+    """A small version of the tiled material with its maps, for the 3D view."""
+    result = _grout_build(params, GROUT_PREVIEW_PX)
+    maps = pbr.generate(
+        result.color,
+        {"normal_strength": 4, "ao_strength": 0.6},
+        ("normal", "roughness", "ao"),
+        height=result.height,
+        roughness=result.roughness,
+    )
+    return {
+        "color": imaging.data_url(result.color),
+        "maps": {k: imaging.data_url(v) for k, v in maps.items()},
+        "width_mm": round(result.width_mm, 2),
+        "height_mm": round(result.height_mm, 2),
+        "tiles": result.tiles,
+        "notes": result.notes,
+        # Tile outlines in mm within one repeat (x right, y down), for drawing
+        # the setting-out lines in SketchUp.
+        "cells": [[[round(x, 2), round(y, 2)] for x, y in cell] for cell in result.cells],
+    }
+
+
+def grout_create(params: dict, job: Job = NO_JOB) -> dict:
+    """The tiled material at full size: colour, PBR maps and, if asked, the
+    joints alone as a transparent PNG."""
+    out_dir = params.get("out_dir")
+    if not out_dir:
+        raise UserError("No output folder given")
+    os.makedirs(out_dir, exist_ok=True)
+    result = _grout_build(params, int(imaging._clamp(params.get("max_px", 4096), 256, 8192)), job)
+    job.progress(0.75, "PBR maps")
+    wanted = params.get("maps") or ("normal", "roughness", "ao")
+    kinds = tuple(k for k in wanted if k in pbr.MAP_KINDS)
+    maps = pbr.generate(
+        result.color,
+        {"normal_strength": 4, "ao_strength": 0.6},
+        kinds,
+        height=result.height,
+        roughness=result.roughness,
+    )
+    name = str(params.get("name") or "grout")
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip()[:60] or "grout"
+    tag = uuid.uuid4().hex[:8]
+    texture = os.path.join(out_dir, f"{stem}-{tag}.png")
+    job.progress(0.9, "saving")
+    result.color.save(texture, "PNG", compress_level=3)
+    paths = {}
+    for kind, img in maps.items():
+        paths[kind] = os.path.join(out_dir, f"{stem}-{tag}_{kind}.png")
+        img.save(paths[kind], "PNG", compress_level=1)
+    grout_file = None
+    if params.get("grout_png"):
+        grout_file = os.path.join(out_dir, f"{stem}-{tag}_grout.png")
+        joint_color = (params.get("params") or {}).get("grout_color")
+        grout.grout_png(result, joint_color).save(grout_file, "PNG")
+    return {
+        "texture": texture,
+        "maps": paths,
+        "grout_png": grout_file,
+        "width_mm": round(result.width_mm, 3),
+        "height_mm": round(result.height_mm, 3),
+        "px": [result.color.width, result.color.height],
+        "tiles": result.tiles,
+        "notes": result.notes,
+        # Tile outlines in mm within one repeat (x right, y down), for drawing
+        # the setting-out lines in SketchUp.
+        "cells": [[[round(x, 2), round(y, 2)] for x, y in cell] for cell in result.cells],
+    }
+
+
 METHODS = {
     "ping": ping,
     "capabilities": capabilities,
@@ -541,6 +658,9 @@ METHODS = {
     "supplier.scan": supplier_scan,
     "supplier.extract": supplier_extract,
     "supplier.test": supplier_test,
+    "grout.detect": grout_detect,
+    "grout.preview": grout_preview,
+    "grout.create": grout_create,
 }
 
 # Methods that run on a worker thread with progress and cancel; they take
@@ -558,6 +678,7 @@ JOB_METHODS = {
     "supplier.scan",
     "supplier.extract",
     "supplier.test",
+    "grout.create",
 }
 
 # Errors whose message is meant for the user (no stack trace in the log).
@@ -567,5 +688,6 @@ USER_ERRORS = (
     imaging.StepError,
     generators.GeneratorError,
     SupplierError,
+    grout.GroutError,
     *_IMAGE_ERRORS,
 )

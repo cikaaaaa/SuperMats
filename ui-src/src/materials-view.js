@@ -2,6 +2,7 @@ import { on, send } from './bridge.js';
 import { $, el } from './dom.js';
 import { openSaveSheet } from './library-view.js';
 import { isBusy, openProcessing, progressOf } from './process-view.js';
+import { openGrout } from './grout-view.js';
 import { openPbr, openScatter } from './pbr-view.js';
 import { progressText } from './processing.js';
 import { duplicateText, filterAndSort, pickedText, summary, textureText, usageText, withPicked } from './materials.js';
@@ -33,6 +34,7 @@ function details(item) {
       ? el('div', { class: 'sm-row sm-row--wrap' },
         el('button', { type: 'button', class: 'sm-button sm-button--primary', disabled: isBusy(item.name), onclick: () => openProcessing(item.name) }, 'Process texture…'),
         state.pbrSupported ? el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => openPbr(item) }, 'PBR maps…') : '',
+        el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => openGrout(item), title: 'Lay it out as tiles or planks with grout joints' }, 'Grout…'),
         el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => openScatter(item) }, 'Randomize across faces…'),
         item.revertable ? el('button', { type: 'button', class: 'sm-button', disabled: isBusy(item.name), onclick: () => send('process:revert', { name: item.name }) }, 'Revert to original') : '')
       : el('p', { class: 'sm-small sm-muted' }, 'This is a colour-only material. Add a texture to resize, upscale, adjust or make it seamless.'));

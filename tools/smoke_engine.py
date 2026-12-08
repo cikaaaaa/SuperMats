@@ -26,6 +26,25 @@ def _default_exe() -> Path:
     return ROOT / "extension" / "supermats" / "bin" / f"engine-{version}" / "supermats-engine.exe"
 
 
+def _tiles_png(path: Path, size: int = 240) -> None:
+    """A 2 × 2 tile picture with dark joints, written with the standard library."""
+    import struct
+    import zlib
+
+    def px(x: int, y: int) -> bytes:
+        joint = min(x % (size // 2), y % (size // 2)) < 3 or max(x % (size // 2), y % (size // 2)) >= size // 2 - 3
+        v = 70 if joint else 200 + (x * 7 + y * 13) % 30
+        return bytes((v, v, v))
+
+    raw = b"".join(b"\x00" + b"".join(px(x, y) for x in range(size)) for y in range(size))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
 def main() -> int:
     exe = Path(sys.argv[1]) if len(sys.argv) > 1 else _default_exe()
     flags = subprocess.DETACHED_PROCESS if sys.platform == "win32" else 0
@@ -74,6 +93,25 @@ def main() -> int:
                 supplier = msg.get("result") or msg
                 break
         print("supplier import:", json.dumps(supplier))
+        # Grout: find the joints in a tile picture and lay it out in herringbone.
+        tiles_png = log_file.parent / "tiles.png"
+        _tiles_png(tiles_png)
+        grout_params = {"src": str(tiles_png), "width_mm": 1200,
+                        "params": {"tile_w": 600, "tile_h": 150, "joint": 3, "pattern": "herringbone", "remove_grout": True}}
+        for rid, method, params in ((5, "grout.detect", {"src": str(tiles_png), "params": {}}),
+                                    (6, "grout.preview", grout_params)):
+            writer.write(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}) + "\n")
+            writer.flush()
+        grout_replies = {}
+        while len(grout_replies) < 2:
+            msg = json.loads(reader.readline())
+            if msg.get("id") in (5, 6):
+                grout_replies[msg["id"]] = msg.get("result") or msg
+        found = grout_replies[5]
+        preview = grout_replies[6]
+        grout_ok = found.get("found") is True and len(found.get("tiles", [])) == 4 and bool(preview.get("color"))
+        print("grout:", json.dumps({"found": found.get("found"), "tiles": len(found.get("tiles", [])),
+                                    "preview_tiles": preview.get("tiles"), "error": preview.get("error")}))
         writer.write('{"jsonrpc":"2.0","id":3,"method":"shutdown"}\n')
         writer.flush()
         code = proc.wait(timeout=30)
@@ -83,7 +121,7 @@ def main() -> int:
         if not ai_ok:
             print("WARNING: Local AI did not run:", ai.get("reason"))
         supplier_ok = supplier.get("ok") is True
-        ok = hello.get("token") == token and pong and code == 0 and ai_ok and supplier_ok
+        ok = hello.get("token") == token and pong and code == 0 and ai_ok and supplier_ok and grout_ok
     except Exception as exc:  # noqa: BLE001
         print("error:", repr(exc))
     finally:

@@ -2,7 +2,7 @@
 
 Professional material management and texture enhancement for SketchUp 2024–2027.
 
-Status: **M6 (part 1) – Import from supplier** (web pages, PDF catalogues, screenshots), after M5 Local AI. See [docs/plan.md](docs/plan.md) for the full plan and milestones.
+Status: **M6 (part 2) – Tile and plank grout**, after M6 part 1 Import from supplier (web pages, PDF catalogues, screenshots). See [docs/plan.md](docs/plan.md) for the full plan and milestones.
 
 ## Layout
 

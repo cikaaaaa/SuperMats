@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 – Tile and plank grout (unreleased)
+
+- Materials > (open a textured material) > Grout…: lay the material out as tiles or planks with grout joints and put it on the selected faces.
+  - **Existing grout**: SuperMats looks for grout lines already in the texture and shows them marked in colour. Tick "Remove it and use the clean tiles" to cut the tiles out and re-lay them with your own joints. If the count is wrong, type how many tiles are across and down.
+  - **Sizes and pattern**: tile width and height (or plank length and width) and joint in mm, grout colour, tile-to-tile variation and "New arrangement" to shuffle. Patterns: stack, ½ offset, ⅓ offset, random-length planks, herringbone and chevron.
+  - **Live 3D preview** with relief: the joints sit lower and are rougher.
+  - **OK, apply grout** makes a new material (with normal, roughness and AO maps on SketchUp 2025+) and paints it on the selected faces, lined up with the start point: the bottom-left corner of each face, its centre, or a point you click in the model. The original material is not changed. Ctrl+Z undoes it.
+  - Optional: setting-out lines drawn on the faces (in a group on the "SuperMats setting out" tag, so they can be hidden), the grout alone as a transparent PNG, and saving to the library.
+  - The settings are kept on the new material: Grout… on it later starts from the original texture with the same settings.
+
 ## 0.9.2 – Supplier import: keep real letters in codes (unreleased)
 
 - Code correction no longer turns real letters into digits (AB-1200 and MM5-8885 stay as they are); only letters that can only be a misread digit are corrected (AI-1108 → A1-1108).
