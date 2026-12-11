@@ -147,3 +147,45 @@ def test_open_preview_is_small_and_reports_full_size(tmp_path):
     assert max(small.size) == 320
     again, _ = imaging.open_preview(str(path), 320)
     assert again.size == small.size
+
+
+def _detail(img):
+    a = np.asarray(img.convert("L"), dtype=float)
+    return float(np.abs(np.diff(a, axis=1)).mean() + np.abs(np.diff(a, axis=0)).mean())
+
+
+def _pattern(w=48, h=48):
+    rng = np.random.default_rng(3)
+    arr = (rng.random((h // 4, w // 4, 3)) * 255).astype("uint8")
+    return Image.fromarray(arr).resize((w, h), Image.Resampling.BILINEAR)
+
+
+def test_upscale_sharpen_details_adds_detail():
+    plain, _ = run(_pattern(), [{"op": "upscale", "factor": 2, "quality": "basic"}])
+    sharp, _ = run(_pattern(), [{"op": "upscale", "factor": 2, "quality": "basic", "enhance": 80}])
+    assert sharp.size == plain.size == (96, 96)
+    assert _detail(sharp) > _detail(plain) * 1.1
+
+
+def test_upscale_sharpen_details_keeps_alpha():
+    img = _pattern().convert("RGBA")
+    out, _ = run(img, [{"op": "upscale", "factor": 2, "quality": "basic", "enhance": 100}])
+    assert out.mode == "RGBA" and out.size == (96, 96)
+
+
+def test_sharpen_details_wraps_around_so_textures_stay_seamless():
+    # Wrapping at the edges means sharpening a shifted texture gives the
+    # same result shifted: no edge is treated differently, so no seam.
+    arr = np.asarray(_pattern(64, 64))
+    shifted = np.roll(arr, (20, 30), axis=(0, 1))
+    a = np.asarray(imaging.enhance_detail(Image.fromarray(arr), 1.0, 2.0)).astype(int)
+    b = np.asarray(imaging.enhance_detail(Image.fromarray(shifted), 1.0, 2.0)).astype(int)
+    assert np.abs(np.roll(a, (20, 30), axis=(0, 1)) - b).max() <= 1
+
+
+def test_upscale_sharpen_details_shows_in_preview():
+    small = _pattern(32, 32)
+    plain, _ = run(small, [{"op": "upscale", "factor": 4}], preview=True, logical_size=(512, 512))
+    sharp, ctx = run(small, [{"op": "upscale", "factor": 4, "enhance": 60}], preview=True, logical_size=(512, 512))
+    assert sharp.size == (32, 32) and ctx.logical_size == (2048, 2048)
+    assert _detail(sharp) > _detail(plain)

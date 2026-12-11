@@ -8,6 +8,8 @@ export function defaultProcessState() {
     resizeTo: 2048,
     upscale: 2,
     upscaleQuality: 'auto', // auto (best available) | ai | basic
+    sharpenDetails: false, // sharpen and bring out detail after upscaling
+    sharpenAmount: 50,
     brightness: 0,
     contrast: 0,
     saturation: 0,
@@ -46,7 +48,11 @@ export function buildSteps(s) {
   if (s.flipH) steps.push({ op: 'flip', direction: 'horizontal' });
   if (s.flipV) steps.push({ op: 'flip', direction: 'vertical' });
   if (s.size === 'resize') steps.push({ op: 'resize', max_side: num(s.resizeTo) });
-  if (s.size === 'upscale') steps.push({ op: 'upscale', factor: num(s.upscale), quality: s.upscaleQuality || 'auto' });
+  if (s.size === 'upscale') {
+    const step = { op: 'upscale', factor: num(s.upscale), quality: s.upscaleQuality || 'auto' };
+    if (s.sharpenDetails && num(s.sharpenAmount) > 0) step.enhance = num(s.sharpenAmount);
+    steps.push(step);
+  }
   if (s.noRepeat) {
     // Built from pieces and joined like Smart seamless, so it tiles by itself.
     steps.push({ op: 'norepeat', factor: num(s.noRepeatFactor) || 2, seed: num(s.seed) || 1, lighting: num(s.lighting), spots: num(s.spots) });

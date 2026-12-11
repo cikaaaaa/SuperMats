@@ -235,23 +235,65 @@ def upscale(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
     w, h = ctx.logical_size
     size = _limit((round(w * factor), round(h * factor)), ctx)
     ctx.logical_size = size
-    if ctx.preview or size == img.size:
-        return img
     quality = str(params.get("quality") or "basic").lower()
     if quality not in UPSCALE_QUALITIES:
         raise StepError(f"Unknown upscale quality: {quality}")
-    if quality != "basic":
-        try:
-            return _ai_upscale(img, size, params, ctx)
-        except Cancelled:
-            raise
-        except local_ai.LocalAIUnavailable as exc:
-            reason = str(exc)
-        except Exception as exc:  # noqa: BLE001 - AI must never break processing
-            local_ai.log.exception("Local AI upscale failed")
-            reason = f"AI upscale failed ({exc.__class__.__name__})"
-        ctx.notes.append(f"{reason}. Used Basic upscale instead.")
-    return _basic_upscale(img, size, params)
+    enhance = _clamp(params.get("enhance", 0), 0, 100) / 100.0
+    tileable = bool(params.get("tileable", True))
+    if ctx.preview or size == img.size:
+        out = img
+    else:
+        out = None
+        if quality != "basic":
+            try:
+                out = _ai_upscale(img, size, params, ctx)
+            except Cancelled:
+                raise
+            except local_ai.LocalAIUnavailable as exc:
+                reason = str(exc)
+            except Exception as exc:  # noqa: BLE001 - AI must never break processing
+                local_ai.log.exception("Local AI upscale failed")
+                reason = f"AI upscale failed ({exc.__class__.__name__})"
+            if out is None:
+                ctx.notes.append(f"{reason}. Used Basic upscale instead.")
+        if out is None:
+            out = _basic_upscale(img, size, params)
+    if enhance:
+        # Radii are set for the full-size result; a preview is smaller, so
+        # they shrink with it and the preview shows about the same effect.
+        scale = out.width / max(1, size[0])
+        out = enhance_detail(out, enhance, max(1.0, factor) * scale, tileable)
+    return out
+
+
+def enhance_detail(img: Image.Image, amount: float, pixel: float, tileable: bool = True) -> Image.Image:
+    """Sharpens and brings out detail after an upscale.
+
+    amount: 0..1. pixel: how many output pixels one source pixel became
+    (the scale at which the upscale softened the texture). Two unsharp masks:
+    a fine one for crisp edges and small detail, and a wider, gentler one
+    for local contrast ("clarity"). A small threshold keeps flat areas and
+    noise from turning grainy. With tileable, the texture wraps around at
+    the edges while filtering so seamless textures stay seamless.
+    """
+    if amount <= 0:
+        return img
+    rgb, alpha = _split_alpha(img)
+    rgb = rgb.convert("RGB")
+    fine = max(0.5, 0.6 * pixel)
+    wide = max(1.5, 4.0 * pixel)
+    margin = int(math.ceil(3 * wide)) + 2
+    if tileable and margin < min(rgb.size):
+        w, h = rgb.size
+        padded = Image.fromarray(np.pad(np.asarray(rgb), ((margin, margin), (margin, margin), (0, 0)), mode="wrap"))
+    else:
+        margin = 0
+        padded = rgb
+    out = padded.filter(ImageFilter.UnsharpMask(radius=wide, percent=int(45 * amount), threshold=2))
+    out = out.filter(ImageFilter.UnsharpMask(radius=fine, percent=int(160 * amount), threshold=2))
+    if margin:
+        out = out.crop((margin, margin, margin + w, margin + h))
+    return _join_alpha(out, alpha)
 
 
 def _ai_upscale(img: Image.Image, size: tuple[int, int], params: dict, ctx: Context) -> Image.Image:
