@@ -154,6 +154,11 @@ module SuperMats
       def self.choose_folder(title)
         ::UI.select_directory(title: title)
       end
+
+      # Save dialog; returns the chosen path or nil.
+      def self.save_file(title, file_name)
+        ::UI.savepanel(title, '', file_name)
+      end
     end
   end
 end

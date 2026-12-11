@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'zlib'
 
 module SuperMats
   module Materials
     # PBR maps on materials (SketchUp 2025+): applying generated maps,
-    # removing them, and exporting a material's maps as a file set.
+    # removing them, and exporting a material's maps as a file set or
+    # one map at a time.
     class PbrMaps
       DICT = 'SuperMats'
       KINDS = %w[normal roughness metallic ao].freeze
@@ -13,11 +15,13 @@ module SuperMats
       # File name endings used by common renderers.
       PRESETS = {
         'standard' => { color: 'BaseColor', normal: 'Normal', roughness: 'Roughness', metallic: 'Metallic',
-                        ao: 'AO' },
+                        ao: 'AO', height: 'Height' },
         'vray' => { color: 'Diffuse', normal: 'Normal', roughness: 'Roughness', metallic: 'Metalness',
-                    ao: 'AO' },
-        'short' => { color: 'col', normal: 'nrm', roughness: 'rgh', metallic: 'mtl', ao: 'ao' }
+                    ao: 'AO', height: 'Displacement' },
+        'short' => { color: 'col', normal: 'nrm', roughness: 'rgh', metallic: 'mtl', ao: 'ao', height: 'hgt' }
       }.freeze
+      # Size of an exported flat metallic map when the texture size is unknown.
+      FLAT_MAP_PX = 1024
 
       def self.supported?(material)
         material.respond_to?(:normal_texture=)
@@ -70,6 +74,47 @@ module SuperMats
           path if texture.write(path)
         end
       end
+
+      # File name for one exported map, e.g. "Oak_Normal.png".
+      def file_name(name, kind, preset: 'standard')
+        material = @manager.find!(name)
+        names = PRESETS[preset] || PRESETS['standard']
+        ext = kind.to_s == 'color' && material.texture ? ext(material.texture) : '.png'
+        "#{safe(material.display_name)}_#{names.fetch(kind.to_sym)}#{ext}"
+      end
+
+      # Writes the material's colour texture to path. Returns path.
+      def write_color(name, path)
+        material = @manager.find!(name)
+        texture = material.texture || raise(OperationError, "'#{name}' has no texture")
+        raise OperationError, "Could not write #{File.basename(path)}" unless texture.write(path)
+
+        path
+      end
+
+      # Writes a flat grey metallic map (0 = not metal, 1 = metal) the size
+      # of the material's texture. Returns path.
+      def write_metallic(name, path, value)
+        texture = @manager.find!(name).texture
+        w = (texture&.image_width || FLAT_MAP_PX).to_i.clamp(1, 8192)
+        h = (texture&.image_height || FLAT_MAP_PX).to_i.clamp(1, 8192)
+        File.binwrite(path, self.class.grey_png(w, h, (value.to_f.clamp(0.0, 1.0) * 255).round))
+        path
+      end
+
+      # A w x h 8-bit greyscale PNG filled with one level (0..255).
+      def self.grey_png(width, height, level)
+        row = "\0".b + (level.chr * width)
+        data = Zlib::Deflate.deflate(row * height, Zlib::BEST_COMPRESSION)
+        header = [width, height, 8, 0, 0, 0, 0].pack('NNCCCCC')
+        "\x89PNG\r\n\x1A\n".b + png_chunk('IHDR', header) + png_chunk('IDAT', data) + png_chunk('IEND', '')
+      end
+
+      def self.png_chunk(type, data)
+        body = type.b + data.b
+        [data.bytesize].pack('N') + body + [Zlib.crc32(body)].pack('N')
+      end
+      private_class_method :png_chunk
 
       private
 

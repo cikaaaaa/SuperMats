@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 – PBR preview zoom, lights and single-map export (unreleased)
+
+- PBR maps preview: **zoom** in and out with the mouse wheel, the − / + buttons or the Zoom slider (50% to 300%); Reset goes back to 100%.
+- **Preview lighting**: a light from the left and a light from the right, each with an on/off tick, a colour picker and a strength slider. "Studio light" turns the normal room light down so the coloured lights show on their own. Zoom and lights are remembered for next time.
+- **Export… on each map** (Colour, Normal, Roughness, Ambient occlusion, Metallic, Height): saves just that map as a file. Normal, roughness, AO and height are made at full size with the settings in the panel, so they don't need to be applied first; metallic is a flat map at the Metallic value; colour is the texture as it is. The file name follows the "Names" choice (height is _Height, _Displacement for V-Ray, or _hgt). "Export maps…" still exports all maps on the material.
+
 ## 0.10.1 – Grout: planks either way (unreleased)
 
 - Finding existing joints now works for planks running up and down as well as across: SuperMats looks both ways and keeps the way whose long joints run right across the picture. The clean planks are laid along the new planks, so the old joints no longer show inside them.

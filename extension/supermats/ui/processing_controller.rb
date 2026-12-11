@@ -11,7 +11,7 @@ module SuperMats
       include PbrActions
 
       ACTIONS = %w[preview apply revert variations scatter cancel ai_compare
-                   pbr_preview pbr_apply pbr_remove pbr_export].freeze
+                   pbr_preview pbr_apply pbr_remove pbr_export pbr_export_map].freeze
       # processing.quality setting -> engine upscale quality.
       UPSCALE_QUALITY = { 'best' => 'auto', 'local' => 'ai', 'basic' => 'basic' }.freeze
       MAX_VARIATIONS = 8
