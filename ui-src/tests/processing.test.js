@@ -17,6 +17,9 @@ test('builds steps in order', () => {
   assert.deepEqual(ops, ['crop', 'rotate', 'upscale', 'seamless', 'adjust']);
   assert.deepEqual(buildSteps(s)[2], { op: 'upscale', factor: 4, quality: 'auto' });
   assert.equal(buildSteps({ ...s, upscaleQuality: 'basic' })[2].quality, 'basic');
+  assert.equal(buildSteps({ ...s, sharpenAmount: 70 })[2].enhance, undefined);
+  assert.equal(buildSteps({ ...s, sharpenDetails: true, sharpenAmount: 70 })[2].enhance, 70);
+  assert.equal(buildSteps({ ...s, sharpenDetails: true, sharpenAmount: 0 })[2].enhance, undefined);
   const crop = buildSteps(s)[0];
   assert.equal(crop.left, 0.1);
   assert.equal(crop.right, 0.9);

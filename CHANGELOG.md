@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.3 – Sharpen details when upscaling (unreleased)
+
+- Process texture > Size > Upscale… has a new **Sharpen details** option with a **Strength** slider (0–100, starts at 50). After upscaling (Local AI or Basic) it makes edges crisper and brings out fine detail and surface texture, so upscaled textures look less soft.
+- It works at two scales: a fine pass for crisp edges and small detail, and a wider, gentler pass for local contrast. Flat areas and noise are left alone so they don't turn grainy.
+- The edges wrap around while sharpening, so seamless textures stay seamless.
+- The preview shows the effect before you apply it.
+
 ## 0.10.2 – PBR preview zoom, lights and single-map export (unreleased)
 
 - PBR maps preview: **zoom** in and out with the mouse wheel, the − / + buttons or the Zoom slider (50% to 300%); Reset goes back to 100%.

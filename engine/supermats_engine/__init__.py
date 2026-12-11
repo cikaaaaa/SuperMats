@@ -5,4 +5,4 @@ requests, one JSON object per line on stdin/stdout. All image processing and
 library work happens here so SketchUp itself never blocks.
 """
 
-__version__ = "0.10.2"
+__version__ = "0.10.3"
