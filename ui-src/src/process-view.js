@@ -320,6 +320,8 @@ export function initProcessing(toast, refreshList) {
       if (mine) current.sheet.close();
     } else if (state === 'error') {
       toast(message);
+    } else if (state === 'exported') { // finished, but the sheet stays open
+      toast(message, 'ok');
     } else if (state === 'cancelled') {
       toast(message, 'ok');
     }

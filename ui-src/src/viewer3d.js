@@ -1,5 +1,6 @@
 // Live 3D preview of a PBR material: a sphere (or cube or flat panel) lit by
-// a studio environment, using three.js. Renders on demand (after a change or
+// a studio environment plus optional coloured lights from the left and right,
+// using three.js. Drag to turn, mouse wheel to zoom. Renders on demand (after a change or
 // while dragging), so it costs nothing while idle. Returns null when WebGL is
 // not available; the panel then shows the 2D lit preview instead.
 import {
@@ -22,7 +23,30 @@ export function repeatFor(shape, tiles) {
   return shape === 'sphere' ? [2 * t, t] : [t, t];
 }
 
-export function createViewer(canvas) {
+// Zoom: 1 = the normal view; the camera moves closer for larger values.
+export const ZOOM_MIN = 0.5;
+export const ZOOM_MAX = 3;
+const CAMERA_DISTANCE = 4.2;
+
+export function clampZoom(value) {
+  const z = Number(value);
+  return Number.isFinite(z) ? Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)) : 1;
+}
+
+// One wheel notch (deltaY about 100) zooms by about 12%.
+export function wheelZoom(zoom, deltaY) {
+  return clampZoom(zoom * Math.exp(-deltaY * 0.0012));
+}
+
+export function cameraDistance(zoom) {
+  return CAMERA_DISTANCE / clampZoom(zoom);
+}
+
+// Where the side lights sit: a little above and in front of the shape.
+const SIDE_LIGHTS = { left: [-4, 1.5, 2.5], right: [4, 1.5, 2.5] };
+const SIDE_LIGHT_MAX = 4; // intensity at 100%
+
+export function createViewer(canvas, { onZoom } = {}) {
   let renderer;
   try {
     renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -44,8 +68,18 @@ export function createViewer(canvas) {
   sun.position.set(3, 4, 5);
   scene.add(sun);
 
+  const sides = {};
+  Object.entries(SIDE_LIGHTS).forEach(([side, pos]) => {
+    const light = new DirectionalLight(0xffffff, 0);
+    light.position.set(...pos);
+    light.visible = false;
+    scene.add(light);
+    sides[side] = light;
+  });
+
   const camera = new PerspectiveCamera(35, 1, 0.1, 50);
-  camera.position.set(0, 0, 4.2);
+  let zoom = 1;
+  camera.position.set(0, 0, cameraDistance(zoom));
 
   const material = new MeshStandardMaterial({ roughness: 1, metalness: 0 });
   let shape = 'sphere';
@@ -120,6 +154,20 @@ export function createViewer(canvas) {
   canvas.addEventListener('pointerup', stop);
   canvas.addEventListener('pointercancel', stop);
 
+  function setZoom(value) {
+    zoom = clampZoom(value);
+    camera.position.z = cameraDistance(zoom);
+    request();
+    return zoom;
+  }
+
+  // Mouse wheel (or touchpad pinch) to zoom; the sheet does not scroll meanwhile.
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // lines → pixels
+    onZoom?.(setZoom(wheelZoom(zoom, dy)));
+  }, { passive: false });
+
   request();
 
   return {
@@ -143,6 +191,25 @@ export function createViewer(canvas) {
     setTiles(value) {
       tiles = value;
       applyRepeat();
+      request();
+    },
+    setZoom,
+    getZoom: () => zoom,
+    // side: 'left' | 'right'; on: boolean; color: '#rrggbb'; strength: 0..100 (%).
+    setLight(side, { on, color, strength }) {
+      const light = sides[side];
+      if (!light) return;
+      light.visible = Boolean(on);
+      if (color) light.color.set(color);
+      light.intensity = SIDE_LIGHT_MAX * Math.max(0, Math.min(100, Number(strength) || 0)) / 100;
+      request();
+    },
+    // Studio (room and key light) brightness, 0..100 (%), so coloured side
+    // lights can be seen on their own.
+    setStudio(strength) {
+      const f = Math.max(0, Math.min(100, Number(strength) || 0)) / 100;
+      scene.environmentIntensity = f;
+      sun.intensity = 1.6 * f;
       request();
     },
     snapshot() {

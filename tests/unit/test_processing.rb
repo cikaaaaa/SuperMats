@@ -417,3 +417,90 @@ class TestM4Processing < Minitest::Test
     assert_equal %w[Wood_Diffuse.jpg Wood_Normal.png], paths.map { |p| File.basename(p) }.sort
   end
 end
+
+class TestPbrExportMap < Minitest::Test
+  class SaveDialogs
+    attr_accessor :path
+    attr_reader :asked
+
+    def save_file(title, file_name)
+      @asked = [title, file_name]
+      path
+    end
+  end
+
+  def setup
+    @dir = Dir.mktmpdir
+    @wood = Fakes::Material.new('Wood', texture: Fakes::Texture.new('wood.jpg', 64, 32, 20.0))
+    @model = Fakes::Model.new(materials: [@wood])
+    @engine = RecordingEngine.new
+    @sent = []
+    @dialogs = SaveDialogs.new
+    @controller = SuperMats::UI::ProcessingController.new(
+      model_provider: -> { @model }, send_to_ui: ->(t, p) { @sent << [t, p] },
+      logger: SuperMats::Core::Logger.new(@dir), engine: @engine,
+      settings: SuperMats::Core::Settings.new(File.join(@dir, 's.json')), cache_dir: @dir, dialogs: @dialogs
+    )
+  end
+
+  def teardown = FileUtils.remove_entry(@dir)
+  def last(type) = @sent.reverse.find { |t, _| t == type }&.last
+
+  def export(kind, extra = {})
+    @controller.handle('process:pbr_export_map', { 'name' => 'Wood', 'kind' => kind, 'preset' => 'vray' }.merge(extra))
+  end
+
+  def test_cancelled_dialog_does_nothing
+    export('normal')
+    assert_equal ['Export the normal map of Wood', 'Wood_Normal.png'], @dialogs.asked
+    assert_empty @engine.requests
+    assert_empty @sent
+  end
+
+  def test_generated_map_uses_panel_settings_and_keeps_sheet_open
+    @dialogs.path = File.join(@dir, 'out', 'oak height.jpg')
+    export('height', 'params' => { 'normal_strength' => 5 })
+    assert_equal 'Wood_Displacement.png', @dialogs.asked.last
+    req = @engine.last
+    assert_equal 'pbr.generate', req[:method]
+    assert_equal ['height'], req[:params][:maps]
+    assert_equal({ 'normal_strength' => 5 }, req[:params][:params])
+    made = File.join(@dir, 'made.png')
+    File.write(made, 'png')
+    @engine.reply(0, { 'maps' => { 'height' => made } })
+    saved = File.join(@dir, 'out', 'oak height.png')
+    assert_equal 'png', File.read(saved)
+    refute File.exist?(made)
+    assert_equal({ name: 'Wood', state: 'exported', message: 'Exported oak height.png' }, last('process:job'))
+  end
+
+  def test_engine_error_fails_the_job
+    @dialogs.path = File.join(@dir, 'n.png')
+    export('normal')
+    @engine.reply(0, nil, 'Out of memory')
+    assert_equal 'error', last('process:job')[:state]
+  end
+
+  def test_colour_is_the_texture
+    @dialogs.path = File.join(@dir, 'c')
+    export('color')
+    assert_equal 'Wood_Diffuse.jpg', @dialogs.asked.last
+    assert File.exist?(File.join(@dir, 'c.jpg'))
+    assert_match(/Exported c.jpg/, last('materials:done')[:message])
+  end
+
+  def test_metallic_is_a_flat_png_the_texture_size
+    @dialogs.path = File.join(@dir, 'm.png')
+    export('metallic', 'metallic' => 1.0)
+    data = File.binread(File.join(@dir, 'm.png'))
+    assert data.start_with?("\x89PNG\r\n\x1A\n".b)
+    assert_equal [64, 32], data[16, 8].unpack('NN')
+    pixels = Zlib::Inflate.inflate(data[data.index('IDAT') + 4..])
+    assert_equal ("\0".b + ("\xFF".b * 64)) * 32, pixels
+  end
+
+  def test_unknown_map_is_refused
+    export('emission')
+    assert_match(/Unknown map/, last('app:error')[:message])
+  end
+end
