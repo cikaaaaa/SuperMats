@@ -185,7 +185,8 @@ def test_sharpen_details_wraps_around_so_textures_stay_seamless():
 
 def test_upscale_sharpen_details_shows_in_preview():
     small = _pattern(32, 32)
-    plain, _ = run(small, [{"op": "upscale", "factor": 4}], preview=True, logical_size=(512, 512))
-    sharp, ctx = run(small, [{"op": "upscale", "factor": 4, "enhance": 60}], preview=True, logical_size=(512, 512))
+    opts = {"preview": True, "logical_size": (512, 512)}
+    plain, _ = run(small, [{"op": "upscale", "factor": 4}], **opts)
+    sharp, ctx = run(small, [{"op": "upscale", "factor": 4, "enhance": 60}], **opts)
     assert sharp.size == (32, 32) and ctx.logical_size == (2048, 2048)
     assert _detail(sharp) > _detail(plain)

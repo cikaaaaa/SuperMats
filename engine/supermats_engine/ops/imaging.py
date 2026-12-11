@@ -266,7 +266,9 @@ def upscale(img: Image.Image, params: dict, ctx: Context) -> Image.Image:
     return out
 
 
-def enhance_detail(img: Image.Image, amount: float, pixel: float, tileable: bool = True) -> Image.Image:
+def enhance_detail(
+    img: Image.Image, amount: float, pixel: float, tileable: bool = True
+) -> Image.Image:
     """Sharpens and brings out detail after an upscale.
 
     amount: 0..1. pixel: how many output pixels one source pixel became
@@ -285,7 +287,8 @@ def enhance_detail(img: Image.Image, amount: float, pixel: float, tileable: bool
     margin = int(math.ceil(3 * wide)) + 2
     if tileable and margin < min(rgb.size):
         w, h = rgb.size
-        padded = Image.fromarray(np.pad(np.asarray(rgb), ((margin, margin), (margin, margin), (0, 0)), mode="wrap"))
+        pad = ((margin, margin), (margin, margin), (0, 0))
+        padded = Image.fromarray(np.pad(np.asarray(rgb), pad, mode="wrap"))
     else:
         margin = 0
         padded = rgb
